@@ -232,6 +232,8 @@ namespace Tailgrab.Manager
                         info.IsClosed = isClosed;
                         info.ClosedDate = isClosed ? DateTime.Now : null;
                         dbContext.ModerationInfos.Update(info);
+                        logger.Info($"Closed moderation report: {info.ToString()}");
+
                         await dbContext.SaveChangesAsync();
                     }
                 }
@@ -256,6 +258,7 @@ namespace Tailgrab.Manager
 
                     // Save the moderation info to the database
                     dbContext.ModerationInfos.Add(info);
+                    logger.Info($"Added new closed moderation report: {info.ToString()}");
                     await dbContext.SaveChangesAsync();
                 }
             }
