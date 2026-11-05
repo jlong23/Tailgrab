@@ -98,33 +98,75 @@ namespace Tailgrab.Clients.Audio
                     continue;
                 }
 
-                // Find the render device by friendly name
-                var device = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
-                    .FirstOrDefault(d => d.FriendlyName.Contains(item.DeviceName, StringComparison.OrdinalIgnoreCase));
+                try
+                {
+                    // Find the render device by friendly name
+                    var device = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active)
+                        .FirstOrDefault(d => d.FriendlyName.Contains(item.DeviceName, StringComparison.OrdinalIgnoreCase));
 
-                if (device == null)
-                    throw new InvalidOperationException($"Render device not found: {item.DeviceName}");
+                    if (device == null)
+                        throw new InvalidOperationException($"Render device not found: {item.DeviceName}");
 
-                // Each device needs its own reader (independent playback position)
-                var reader = new RawSourceWaveStream(
-                    new MemoryStream(wavBytes),
-                    new WaveFormat(24000, 16, 1)); // adjust to your actual WAV format
+                    // Each device needs its own reader (independent playback position)
+                    IWaveProvider reader = new RawSourceWaveStream(
+                        new MemoryStream(wavBytes),
+                        new WaveFormat(24000, 16, 1)); // adjust to your actual WAV format
 
-                //var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 200);
-                var player = new WasapiPlayerBuilder()
-                    .WithDevice(device)
-                    .WithLatency(200)
-                    .WithSharedMode()
-                    .WithEventSync()
-                    .Build();
+                    //var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 200);
+                    var player = new WasapiPlayerBuilder()
+                        .WithDevice(device)
+                        .WithLatency(200)
+                        .WithSharedMode()
+                        .WithEventSync()
+                        .Build();
 
-                player.Init(reader);
-                player.Volume = item.Volume;
-                player.Play();
-                _Logger.Debug($"Playing audio to device: {item.DeviceName} with volume: {item.Volume}");
+                    player.Init(reader);
+                    player.Volume = item.Volume;
+                    player.Play();
+                    _Logger.Debug($"Playing audio to device: {item.DeviceName} with volume: {item.Volume}");
 
-                _players.Add(player);
-                _readers.Add(reader);
+                    _players.Add(player);
+                    _readers.Add(reader);
+
+                    // Cleanup when playback stops
+                    _ = MonitorPlaybackAsync(player, reader, item.DeviceName);
+                }
+                catch (Exception ex)
+                {
+                    _Logger.Error($"Error playing audio to device {item.DeviceName}: {ex.Message}");
+                    continue;
+                }
+            }
+        }
+
+        private async Task MonitorPlaybackAsync(IWavePlayer player, IWaveProvider reader, string deviceName)
+        {
+            try
+            {
+                while (player.PlaybackState == PlaybackState.Playing)
+                {
+                    await Task.Delay(100).ConfigureAwait(false);
+                }
+
+                // Playback stopped or failed, clean up
+                _Logger.Debug($"Playback finished for device: {deviceName}. Cleaning up resources.");
+                RemovePlayer(player, reader);
+            }
+            catch (Exception ex)
+            {
+                _Logger.Error($"Error monitoring playback for {deviceName}: {ex.Message}");
+                RemovePlayer(player, reader);
+            }
+        }
+
+        private void RemovePlayer(IWavePlayer player, IWaveProvider reader)
+        {
+            lock (_players) // Thread-safe removal
+            {
+                _players.Remove(player);
+                _readers.Remove(reader);
+                player?.Dispose();
+                (reader as IDisposable)?.Dispose();
             }
         }
 
@@ -144,9 +186,13 @@ namespace Tailgrab.Clients.Audio
 
         public void Stop()
         {
-            foreach (var p in _players) { p.Stop(); p.Dispose(); }
-            _players.Clear();
-            _readers.Clear();
+            lock (_players)
+            {
+                foreach (var p in _players) { p.Stop(); p.Dispose(); }
+                foreach (var r in _readers) { (r as IDisposable)?.Dispose(); }
+                _players.Clear();
+                _readers.Clear();
+            }
         }
 
         public void Dispose() => Stop();
