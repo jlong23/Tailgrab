@@ -1557,6 +1557,7 @@ namespace Tailgrab.PlayerManagement
                 VoiceCloneProfiles = _serviceRegistry.GetOmniVoiceClient()?.GetAvailableVoiceCloneProfiles() ?? new List<string>();
                 if (VoiceCloneProfiles.Count == 0)
                 {
+                    VoiceCloneProfileComboBox.IsEnabled = false;
                     TTSEnableButton.IsEnabled = false;
                     TTSEnabledIndicatorColor = new SolidColorBrush(Colors.Black);
                 }
