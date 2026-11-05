@@ -39,7 +39,7 @@ namespace Tailgrab.LineHandler
                     { "trustLevel", TrustClassEnumMapper.MapEnumToDescription( player?.UserTrustClass ?? TrustClassEnum.VISITOR ) },
                     { "avatarId", player?.AvatarId.ToString() ?? string.Empty },
                     { "avatarName", player?.AvatarName ?? string.Empty },
-{ "elapsedMinutes", player?.InstanceStartTime != null ? ((DateTime.Now - player.InstanceStartTime).TotalMinutes.ToString()) : string.Empty },                    { "action", "VoteKickInitiated" }
+                    { "elapsedMinutes", player?.InstanceStartTime != null ? (DateTime.Now - player.InstanceStartTime).ToString("hh\\:mm") : string.Empty },
                 };
 
                 ExecuteActions(actionData);
