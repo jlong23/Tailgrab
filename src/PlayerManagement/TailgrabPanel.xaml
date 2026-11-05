@@ -243,7 +243,7 @@ Title="Tailgrab Player Panel"
                     <ComboBox ItemsSource="{Binding VoiceCloneProfiles}"
                         SelectedItem="{Binding VoiceCloneProfile}"
                         Width="180" Style="{StaticResource DarkThemeComboBox}" Margin="4,0,0,0"/>
-                    <Button ToolTip="Enable TTS" Click="ToolBarClick_TTSEnablement" Style="{StaticResource DarkThemeButton}">
+                    <Button Name="TTSEnableButton" ToolTip="Enable TTS" Click="ToolBarClick_TTSEnablement" Style="{StaticResource DarkThemeButton}">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="16" Height="16" Fill="{Binding TTSEnabledIndicatorColor}" Stroke="Black" StrokeThickness="1"/>
                             <TextBlock Name="TTSEnableText" Text="Enabled" VerticalAlignment="Center" Margin="4,0,0,0" FontWeight="Bold" Style="{StaticResource DarkThemeTextBlock}"/>

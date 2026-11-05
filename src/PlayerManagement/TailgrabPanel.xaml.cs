@@ -1555,6 +1555,11 @@ namespace Tailgrab.PlayerManagement
                 OutputDevices = MultiDevicePlayer.GetAvailableOutputDevices();
                 Channel01SelectdDevice = MultiDevicePlayer.GetDefaultOutputDevice();
                 VoiceCloneProfiles = _serviceRegistry.GetOmniVoiceClient()?.GetAvailableVoiceCloneProfiles() ?? new List<string>();
+                if (VoiceCloneProfiles.Count == 0)
+                {
+                    TTSEnableButton.IsEnabled = false;
+                    TTSEnabledIndicatorColor = new SolidColorBrush(Colors.Black);
+                }
             }
             catch { }
             #endregion
