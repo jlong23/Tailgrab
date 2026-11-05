@@ -23,6 +23,11 @@ namespace Tailgrab.Clients.Omnivoice
 
             // Load the Voice Personalities
             LoadVoicePersonalities();
+            if( _voicePersonalities.Count == 0)
+            {
+                _Logger.Warn("No voice personalities loaded. Please ensure the voices directory exists and contains valid JSON files.");
+                EnableTTSService = false;
+            }
         }
 
         public List<string> GetAvailableVoiceCloneProfiles()
