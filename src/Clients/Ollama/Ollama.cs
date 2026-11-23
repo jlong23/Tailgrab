@@ -5,20 +5,43 @@ using OllamaSharp.Models;
 using System.Diagnostics;
 using System.Net.Http;
 using Tailgrab.Common;
+using Tailgrab.Events.Internal;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.SetupWizard;
+using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.Clients.Ollama
 {
-
+    /// <summary>
+    /// Provides queue-based orchestration for profile and image AI evaluation through an Ollama API client, including
+    /// configuration access, request dispatching, retry handling, caching checks, and player/event updates.
+    /// </summary>
+    /// <remarks>Reads and stores Ollama settings and secrets through the application configuration store.
+    /// Processes queued profile and image evaluation work asynchronously, reuses existing evaluations from persistent
+    /// storage when available, and publishes evaluation results to player state and domain events.</remarks>
+    /// @TODO: Consider refactoring to separate concerns: configuration management, queue processing, Ollama API interaction, and player/event updates could be split into dedicated classes or services for better maintainability and testability.
     public class OllamaClient
     {
         public const int MaxRetries = 3;
-        public static readonly Logger logger = LogManager.GetCurrentClassLogger();
-        private ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue = new();
-        private ServiceRegistry _serviceRegistry;
+        public static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
+        private ConcurrentPriorityQueue<IHavePriority<int>, int> _EvaluationQueue = new();
+        private ServiceRegistry _ServiceRegistry;
+
+        #region Ollama API Configuration
+
+        public bool IsEnabled
+        {
+            get
+            {
+                return ConfigStore.GetStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, false);
+            }
+            set
+            {
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, value);
+            }
+        }
 
         public string Endpoint
         {
@@ -79,48 +102,45 @@ namespace Tailgrab.Clients.Ollama
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Model, value);
             }
         }
+        #endregion
 
 
         public OllamaClient(ServiceRegistry registry)
         {
-            _serviceRegistry = registry ?? throw new ArgumentNullException(nameof(registry));
-            _ = Task.Run(() => ProcessQueueTask(priorityQueue, registry));
+            _ServiceRegistry = registry ?? throw new ArgumentNullException(nameof(registry));
+            _ = Task.Run(() => ProcessEvalutionQueueTasks(_EvaluationQueue, _ServiceRegistry, IsEnabled));
         }
 
 
         #region Queue Management
-        public static async Task ProcessQueueTask(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry)
+        public static async Task ProcessEvalutionQueueTasks(ConcurrentPriorityQueue<IHavePriority<int>, int> evalutationQueue, ServiceRegistry serviceRegistry, bool isEnabled)
         {
             if( SetupWizardHelper.IsFirstTimeSetup())
             {
-                logger.Info($"AI Queue Paused due to incomplete Setup");
+                _Logger.Info($"AI Queue Paused due to incomplete Setup");
                 return;
             }
 
-            using OllamaApiClient? ollamaApi = GetClient();
-            if (ollamaApi is null)
-            {
-                System.Windows.MessageBox.Show("Ollama API Credentials are not set.\nThis is not nessasary for limited operation, the Profile/Emoji/Stickers will not be profileText.\nOtherwise use the Config / Secrets tab to update credenials and restart Tailgrab.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-            }
+            OllamaClient._Logger.Info($"AI Queue Running");
 
-            OllamaClient.logger.Info($"AI Queue Running");
+            OllamaApiClient? ollamaApi = (isEnabled) ? GetClient() : null;
             while (true)
             {
                 // Process items from the priority queue
                 while (true)
                 {
-                    var result = priorityQueue.Dequeue();
+                    var result = evalutationQueue.Dequeue();
                     if (result.IsSuccess)
                     {
                         if (result.Value is QueuedProcess item && item.UserId != null)
                         {
-                            await ProfileEvaluateItem(priorityQueue, serviceRegistry, ollamaApi, item);
+                            await ProfileEvaluateItem(isEnabled, evalutationQueue, serviceRegistry, ollamaApi, item);
                             continue;
                         }
 
                         if (result.Value is ImageReference imageReference)
                         {
-                            await ImageReferenceEvaluateItem(priorityQueue, serviceRegistry, ollamaApi, imageReference);
+                            await ImageReferenceEvaluateItem(isEnabled, evalutationQueue, serviceRegistry, ollamaApi, imageReference);
                             continue;
                         }
                     }
@@ -141,12 +161,12 @@ namespace Tailgrab.Clients.Ollama
 
         public int GetQueueSize()
         {
-            return priorityQueue.Count;
+            return _EvaluationQueue.Count;
         }
 
         public void EnqueuePriorityItem(IHavePriority<int> item)
         {
-            priorityQueue.Enqueue(item);
+            _EvaluationQueue.Enqueue(item);
         }
 
         public void EnqueueImageEvaluationRequest(ImageReference item)
@@ -154,18 +174,18 @@ namespace Tailgrab.Clients.Ollama
             item.Prompt = ImagePrompt;
             item.Model = Model;
 
-            priorityQueue.Enqueue(item);
+            _EvaluationQueue.Enqueue(item);
         }
 
         public void ClearQueue()
         {
             while (true)
             {
-                if (priorityQueue.Count == 0)
+                if (_EvaluationQueue.Count == 0)
                 {
                     break;  
                 }
-                priorityQueue.Dequeue();
+                _EvaluationQueue.Dequeue();
             }
         }
 
@@ -174,7 +194,7 @@ namespace Tailgrab.Clients.Ollama
             string? ollamaCloudKey = ConfigStore.LoadSecret(CommonConst.Registry_Ollama_API_Key);
             if (ollamaCloudKey == null)
             {
-                logger.Warn("Ollama API credentials are not set");
+                _Logger.Warn("Ollama API credentials are not set");
                 return null;
             }
             string ollamaEndpoint = ConfigStore.GetStoredKeyString(CommonConst.Registry_Ollama_API_Endpoint) ?? CommonConst.Default_Ollama_API_Endpoint;
@@ -196,7 +216,7 @@ namespace Tailgrab.Clients.Ollama
             {
                 IEnumerable<Model> remoteModels = await ollamaApi.ListLocalModelsAsync();
                 foreach (Model model in remoteModels) {
-                    logger.Debug($"Model found: {model.Name}");
+                    _Logger.Debug($"Model found: {model.Name}");
                     models.Add(model.Name);
                 }
 
@@ -212,7 +232,7 @@ namespace Tailgrab.Clients.Ollama
         #region Profile Evaluation Selection
         public void CheckUserProfile(string userId)
         {
-            logger.Debug($"Checking user user with AI : {userId}");
+            _Logger.Debug($"Checking user user with AI : {userId}");
 
             try
             {
@@ -228,19 +248,19 @@ namespace Tailgrab.Clients.Ollama
 
                 UpdateQueuedProcessWithPlayer(process);
 
-                UserInfo? user = _serviceRegistry.GetDBContext().UserInfos.Find(userId);
+                UserInfo? user = _ServiceRegistry.GetDBContext().UserInfos.Find(userId);
                 if(user != null && user.LastProfileChecksum != promptHash)
                 {
-                    ProfileEvaluation? oldEvaluation = _serviceRegistry.GetDBContext().ProfileEvaluations.Find(user.LastProfileChecksum);
+                    ProfileEvaluation? oldEvaluation = _ServiceRegistry.GetDBContext().ProfileEvaluations.Find(user.LastProfileChecksum);
                     if(oldEvaluation != null)
                     {
-                        _serviceRegistry.GetDBContext().ProfileEvaluations.Remove(oldEvaluation);
-                        _serviceRegistry.GetDBContext().SaveChanges();
+                        _ServiceRegistry.GetDBContext().ProfileEvaluations.Remove(oldEvaluation);
+                        _ServiceRegistry.GetDBContext().SaveChanges();
                     }
-                    logger.Debug($"Removed old User profile evaluatation for userId: {userId}");
+                    _Logger.Debug($"Removed old User profile evaluatation for userId: {userId}");
                 }
 
-                ProfileEvaluation? evaluated = _serviceRegistry.GetDBContext().ProfileEvaluations.Find(process.MD5Hash);
+                ProfileEvaluation? evaluated = _ServiceRegistry.GetDBContext().ProfileEvaluations.Find(process.MD5Hash);
                 if (evaluated != null && evaluated.PromptMd5Checksum == promptHash)
                 {
                     UpdatePlayerWithEvaluation(process, evaluated);
@@ -249,19 +269,19 @@ namespace Tailgrab.Clients.Ollama
 
                 if (!IsUserProfileInQueue(process.UserId))
                 {
-                    priorityQueue.Enqueue(process);
+                    _EvaluationQueue.Enqueue(process);
                 }
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error fetching user user for userId: {userId}");
+                _Logger.Error(ex, $"Error fetching user user for userId: {userId}");
 
             }
         }
 
         private bool IsUserProfileInQueue(string userId)
         {
-            foreach (var item in priorityQueue)
+            foreach (var item in _EvaluationQueue)
             {
                 if (item is QueuedProcess queuedProcess && queuedProcess.UserId == userId)
                 {
@@ -273,7 +293,7 @@ namespace Tailgrab.Clients.Ollama
 
         private async void UpdateQueuedProcessWithPlayer(QueuedProcess item)
         {
-            VRChatUserProfileEntry? vrcProfile = await _serviceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(item.UserId);
+            VRChatUserProfileEntry? vrcProfile = await _ServiceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(item.UserId);
             string? accountThumbnailUrl = !string.IsNullOrEmpty(vrcProfile?.ProfileIconUrl) ? vrcProfile.ProfileIconUrl : vrcProfile?.ProfileBannerUrl;
             if (vrcProfile != null)
             {
@@ -286,7 +306,7 @@ namespace Tailgrab.Clients.Ollama
             }
         }
 
-        private static async Task<bool> ProfileEvaluateItem(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry, OllamaApiClient? ollamaApi, QueuedProcess item)
+        private static async Task<bool> ProfileEvaluateItem(bool isEnabled, ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry, OllamaApiClient? ollamaApi, QueuedProcess item)
         {
             try
             {
@@ -296,7 +316,7 @@ namespace Tailgrab.Clients.Ollama
                 VRChatUserProfileEntry? vrcProfile = await serviceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(item.UserId);
                 if (vrcProfile == null)
                 {
-                    logger.Warn($"User profile not found for userId: {item.UserId}. Skipping evaluation.");
+                    _Logger.Warn($"User profile not found for userId: {item.UserId}. Skipping evaluation.");
                     return false;
                 }
 
@@ -304,7 +324,7 @@ namespace Tailgrab.Clients.Ollama
 
                 if (ollamaApi != null)
                 {
-                    logger.Debug($"Processing AI Evaluation Queued item for userId: {item.UserId}");
+                    _Logger.Debug($"Processing AI Evaluation Queued item for userId: {item.UserId}");
                     // Process the dequeued item
                     if (!string.IsNullOrEmpty(item.MD5Hash))
                     {
@@ -315,41 +335,44 @@ namespace Tailgrab.Clients.Ollama
                         {
                             if (item.retries >= MaxRetries)
                             {
-                                logger.Warn($"Max retries reached for userId: {item.UserId}. Skipping evaluation.");
+                                _Logger.Warn($"Max retries reached for userId: {item.UserId}. Skipping evaluation.");
                                 return false;
                             }
 
-                            ProfileEvaluation? evaluation = await PerformOllamaGeneration(ollamaApi, item);
-
-                            // if we got a response save it to the database
-                            if (evaluation != null)
+                            ProfileEvaluation? evaluation = new ProfileEvaluation();
+                            if ( isEnabled )
                             {
-                                ProfileEvaluation? evaluationDb = dBContext.ProfileEvaluations.FirstOrDefault(evaluation => evaluation.Md5checksum == item.MD5Hash);
-                                if (evaluationDb != null)
+                                evaluation = await PerformOllamaGeneration(ollamaApi, item);
+                                // if we got a response save it to the database
+                                if (evaluation != null)
                                 {
-                                    evaluationDb.Evaluation = evaluation.Evaluation;
-                                    evaluationDb.LastDateTime = DateTime.UtcNow;
-                                    evaluationDb.PromptMd5Checksum = promptHash;
-                                    dBContext.Update(evaluationDb);
+                                    ProfileEvaluation? evaluationDb = dBContext.ProfileEvaluations.FirstOrDefault(evaluation => evaluation.Md5checksum == item.MD5Hash);
+                                    if (evaluationDb != null)
+                                    {
+                                        evaluationDb.Evaluation = evaluation.Evaluation;
+                                        evaluationDb.LastDateTime = DateTime.UtcNow;
+                                        evaluationDb.PromptMd5Checksum = promptHash;
+                                        dBContext.Update(evaluationDb);
+                                    }
+                                    else
+                                    {
+                                        evaluation.Md5checksum = item.MD5Hash ?? string.Empty;
+                                        evaluation.PromptMd5Checksum = promptHash;
+                                        dBContext.Add(evaluation);
+                                    }
+                                    dBContext.SaveChanges();
+
+                                    UpdatePlayerWithEvaluation(item, evaluation);
                                 }
                                 else
                                 {
-                                    evaluation.Md5checksum = item.MD5Hash ?? string.Empty;
-                                    evaluation.PromptMd5Checksum = promptHash;
-                                    dBContext.Add(evaluation);
-                                }
-                                dBContext.SaveChanges();
-
-                                UpdatePlayerWithEvaluation(item, evaluation);
-                            }
-                            else
-                            {
-                                // Retry the item by re-enqueuing it with incremented retries
-                                item.retries++;
-                                logger.Warn($"Ollama evaluation failed for userId: {item.UserId}. Retrying ({item.retries}/{MaxRetries})...");
-                                if (!priorityQueue.Any(items => ((QueuedProcess)items).UserId == item.UserId))
-                                {
-                                    priorityQueue.Enqueue(item);
+                                    // Retry the item by re-enqueuing it with incremented retries
+                                    item.retries++;
+                                    _Logger.Warn($"Ollama evaluation failed for userId: {item.UserId}. Retrying ({item.retries}/{MaxRetries})...");
+                                    if (!priorityQueue.Any(items => ((QueuedProcess)items).UserId == item.UserId))
+                                    {
+                                        priorityQueue.Enqueue(item);
+                                    }
                                 }
                             }
                         }
@@ -364,7 +387,7 @@ namespace Tailgrab.Clients.Ollama
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error fetching user user for userId: {item.UserId}");
+                _Logger.Error(ex, $"Error fetching user user for userId: {item.UserId}");
             }
 
             return true;
@@ -404,13 +427,13 @@ namespace Tailgrab.Clients.Ollama
                 stopwatch.Stop();
                 TimeSpan ts = stopwatch.Elapsed;
 
-                logger.Info($"Ollama API Call Time elapsed: {ts.TotalMilliseconds} ms");
+                _Logger.Info($"Ollama API Call Time elapsed: {ts.TotalMilliseconds} ms");
 
                 return evaluation;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error processing Ollama request for userId: {item.UserId} - {ex.Message}");
+                _Logger.Error(ex, $"Error processing Ollama request for userId: {item.UserId} - {ex.Message}");
             }
 
             return null;
@@ -461,7 +484,7 @@ namespace Tailgrab.Clients.Ollama
                 item.IsFriend = vrcProfile.IsFriend;
                 item.UserBio = vrcProfile.ProfileTextFormated;
 
-                logger.Debug($"Processing AI Evaluation Queued item for userId: {userId}");
+                _Logger.Debug($"Processing AI Evaluation Queued item for userId: {userId}");
                 // Process the dequeued item
                 if (!string.IsNullOrEmpty(item.MD5Hash))
                 {
@@ -472,7 +495,7 @@ namespace Tailgrab.Clients.Ollama
             }
             catch (Exception ex)
             {
-                logger.Error(ex, "Failed to test user prompt");
+                _Logger.Error(ex, "Failed to test user prompt");
                 profileEvaluation.Evaluation = System.Text.Encoding.UTF8.GetBytes($"Error testing user prompt: {ex.Message}");
             }
 
@@ -530,20 +553,20 @@ namespace Tailgrab.Clients.Ollama
         #region Image Evaluation Selection
         internal async Task<ImageEvaluation?> ClassifyImageList(string userId, string assetId, List<string> imageUrlList)
         {
-            logger.Debug($"Classifying image from Asset: {assetId} URI: {imageUrlList.ToArray()}");
+            _Logger.Debug($"Classifying image from Asset: {assetId} URI: {imageUrlList.ToArray()}");
 
             try
             {
                 if (ApiKey == null)
                 {
-                    logger.Warn("Ollama API credentials are not set");
+                    _Logger.Warn("Ollama API credentials are not set");
                     return null;
                 }
 
-                ImageReference? imageReference = await _serviceRegistry.GetVRChatAPIClient().GetImageReference(assetId, userId, imageUrlList);
+                ImageReference? imageReference = await _ServiceRegistry.GetVRChatAPIClient().GetImageReference(assetId, userId, imageUrlList);
                 if (imageReference != null)
                 {
-                    ImageEvaluation? imageEvaluation = CheckImageReferenceReview(imageReference, _serviceRegistry);
+                    ImageEvaluation? imageEvaluation = CheckImageReferenceReview(imageReference, _ServiceRegistry);
                     if (imageEvaluation == null)
                     {
                         using HttpClient ollamaHttpClient = new();
@@ -562,21 +585,21 @@ namespace Tailgrab.Clients.Ollama
 
                         GenerateDoneResponseStream? response = await ollamaApi.GenerateAsync(request).StreamToEndAsync();
 
-                        logger.Debug($"Image classified for InventoryId: {imageReference.InventoryId} as {response?.Response}");
-                        imageEvaluation = SaveImageEvaluation(imageReference, response?.Response, _serviceRegistry);
+                        _Logger.Debug($"Image classified for InventoryId: {imageReference.InventoryId} as {response?.Response}");
+                        imageEvaluation = SaveImageEvaluation(imageReference, response?.Response, _ServiceRegistry);
 
                         return imageEvaluation;
                     }
                     else
                     {
-                        logger.Debug($"Image already classified for AssetId : {imageReference.InventoryId}");
+                        _Logger.Debug($"Image already classified for AssetId : {imageReference.InventoryId}");
                         return imageEvaluation;
                     }
                 }
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error classifying image from URI: {imageUrlList.ToArray()}");
+                _Logger.Error(ex, $"Error classifying image from URI: {imageUrlList.ToArray()}");
             }
 
             return null;
@@ -585,7 +608,7 @@ namespace Tailgrab.Clients.Ollama
         public static async Task<string> TestImagePrompt(string model, string prompt, string imagePath)
         {
             string imageEvaluation = string.Empty;
-            logger.Debug($"Testing image URI: {imagePath}, {model}, {prompt}");
+            _Logger.Debug($"Testing image URI: {imagePath}, {model}, {prompt}");
 
             try
             {
@@ -601,30 +624,40 @@ namespace Tailgrab.Clients.Ollama
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error classifying image from : {imagePath}");
+                _Logger.Error(ex, $"Error classifying image from : {imagePath}");
             }
 
             return imageEvaluation;
         }
 
-        private static async Task ImageReferenceEvaluateItem(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry,
-    OllamaApiClient? ollamaApi, ImageReference imageReference)
+        private static async Task ImageReferenceEvaluateItem(
+            bool isEnabled,
+            ConcurrentPriorityQueue<IHavePriority<int>, int> evalutationQueue, 
+            ServiceRegistry serviceRegistry,
+            OllamaApiClient? ollamaApi, 
+            ImageReference imageReference)
         {
-            logger.Debug($"Classifying image from Asset: {imageReference.InventoryId} URI: {imageReference.ItemContentUrl}");
+            _Logger.Debug($"Classifying image from Asset: {imageReference.InventoryId} URI: {imageReference.ItemContentUrl}");
             ImageEvaluation? imageEvaluation = new ImageEvaluation();
-
             try
             {
+                // If No AI Evaluation, then return a standard "No AI Evaluation" payload
+                if(!isEnabled)
+                {
+                    NoImageEvaluationPayload(serviceRegistry, imageReference, imageEvaluation);
+                    return;
+                }
+
+                if (ollamaApi == null)
+                {
+                    NoImageEvaluationPayload(serviceRegistry, imageReference, imageEvaluation);
+                    return;
+                }
+
                 imageEvaluation = CheckImageReferenceReview(imageReference, serviceRegistry);
                 if (imageEvaluation == null)
                 {
-                    if (ollamaApi == null)
-                    {
-                        logger.Warn("Ollama API client is not initialized");
-                        return;
-                    }
-
-                    logger.Debug( $"Processing AI Image Evaluation Queued item for AssetId: {imageReference.ToString()}");
+                    _Logger.Debug( $"Processing AI Image Evaluation Queued item for AssetId: {imageReference.ToString()}");
 
                     GenerateRequest request = new()
                     {
@@ -636,12 +669,12 @@ namespace Tailgrab.Clients.Ollama
 
                     GenerateDoneResponseStream? response = await ollamaApi.GenerateAsync(request).StreamToEndAsync();
 
-                    logger.Debug($"Image classified for Print InventoryId: {imageReference.InventoryId} as {response?.Response}");
+                    _Logger.Debug($"Image classified for Print InventoryId: {imageReference.InventoryId} as {response?.Response}");
                     imageEvaluation = SaveImageEvaluation(imageReference, response?.Response, serviceRegistry);
                 }
                 else
                 {
-                    logger.Debug($"Image already classified for AssetId : {imageReference.InventoryId}");
+                    _Logger.Debug($"Image already classified for AssetId : {imageReference.InventoryId}");
                 }
 
                 UpdatePlayerView(serviceRegistry, imageReference, imageEvaluation);
@@ -650,23 +683,37 @@ namespace Tailgrab.Clients.Ollama
             }
             catch (Exception ex)
             {
-                logger.Warn($"Ollama image classification failed for AssetId: {imageReference.InventoryId} / {imageReference.ItemContentUrl}. Retrying ({imageReference.retries}/{MaxRetries}) due to {ex.Message}");
+                _Logger.Warn($"Ollama image classification failed for AssetId: {imageReference.InventoryId} / {imageReference.ItemContentUrl}. Retrying ({imageReference.retries}/{MaxRetries}) due to {ex.Message}");
                 imageReference.retries++;
                 if (imageReference.retries < MaxRetries)
                 {
-                    if (!priorityQueue.Any(items => ((ImageReference)items).InventoryId == imageReference.InventoryId))
+                    if (!evalutationQueue.Any(items => ((ImageReference)items).InventoryId == imageReference.InventoryId))
                     {
-                        priorityQueue.Enqueue(imageReference);
+                        evalutationQueue.Enqueue(imageReference);
                     }
                 }
                 else
                 {
-                    logger.Warn($"Max retries reached for AssetId: {imageReference.InventoryId}. Skipping classification.");
+                    _Logger.Warn($"Max retries reached for AssetId: {imageReference.InventoryId}. Skipping classification.");
                     UpdatePlayerView(serviceRegistry, imageReference, imageEvaluation);
                 }
             }
 
             return;
+        }
+
+        private static void NoImageEvaluationPayload(ServiceRegistry serviceRegistry, ImageReference imageReference, ImageEvaluation? imageEvaluation)
+        {
+            ImageEvaluation evaluation = new()
+            {
+                InventoryId = imageReference.InventoryId,
+                UserId = imageReference.UserId,
+                Md5checksum = imageReference.Md5Hash,
+                Evaluation = System.Text.Encoding.UTF8.GetBytes("No AI Evaluation."),
+                LastDateTime = DateTime.UtcNow,
+                IsIgnored = false
+            };
+            UpdatePlayerView(serviceRegistry, imageReference, imageEvaluation);
         }
 
         public static async Task<string> PerformOllamaImageGeneration(OllamaApiClient ollamaApi, string model, string prompt, string imagePath)
@@ -699,13 +746,13 @@ namespace Tailgrab.Clients.Ollama
                 stopwatch.Stop();
                 TimeSpan ts = stopwatch.Elapsed;
 
-                logger.Info($"Ollama Image API Call Time elapsed: {ts.TotalMilliseconds} ms");
+                _Logger.Info($"Ollama Image API Call Time elapsed: {ts.TotalMilliseconds} ms");
 
                 return evaluation;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error processing Ollama request for ImageName : {imagePath} - {ex.Message}");
+                _Logger.Error(ex, $"Error processing Ollama request for ImageName : {imagePath} - {ex.Message}");
             }
 
             return evaluation;
@@ -717,7 +764,7 @@ namespace Tailgrab.Clients.Ollama
             ImageEvaluation? evaluated = dBContext.ImageEvaluations.Find(imageReference.InventoryId);
             if (evaluated != null)
             {
-                logger.Debug($"Image already reviewed for InventoryId: {imageReference.InventoryId}");
+                _Logger.Debug($"Image already reviewed for InventoryId: {imageReference.InventoryId}");
                 return evaluated;
             }
 
@@ -748,13 +795,32 @@ namespace Tailgrab.Clients.Ollama
 
         private static void UpdatePlayerView(ServiceRegistry serviceRegistry, ImageReference imageReference, ImageEvaluation? imageEvaluation)
         {
-            if (imageReference.ItemType == "Print" && imageReference.PrintInfo != null)
+            if (imageReference.ItemType.Equals("Print",StringComparison.OrdinalIgnoreCase) && imageReference.PrintInfo != null)
             {
-                serviceRegistry.GetPrintManager().UpdatePlayerPrint(imageReference.PrintInfo, imageEvaluation);
+                serviceRegistry.Notify(new PrintAIEvaluationEvent(
+                    imageReference.PrintInfo.Id,
+                    imageEvaluation ?? new ImageEvaluation(),
+                    DateTime.Now
+                ));
+                //serviceRegistry.GetPrintManager().UpdatePlayerPrint(imageReference.PrintInfo, imageEvaluation);
             }
-            else
+
+            if( imageReference.ItemType.Equals("Emoji",StringComparison.OrdinalIgnoreCase))
             {
-                serviceRegistry.GetInventoryManager().UpdatePlayerInventory(imageReference, imageEvaluation);
+                serviceRegistry.Notify(new EmojiAIEvaluationEvent(
+                    imageReference,
+                    imageEvaluation ?? new ImageEvaluation(),
+                    DateTime.Now
+                ));
+            }
+
+            if (imageReference.ItemType.Equals("Sticker",StringComparison.OrdinalIgnoreCase))
+            {
+                serviceRegistry.Notify(new StickerAIEvaluationEvent(
+                    imageReference,
+                    imageEvaluation ?? new ImageEvaluation(),
+                    DateTime.Now
+                ));
             }
         }
 

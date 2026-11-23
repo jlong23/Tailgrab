@@ -18,6 +18,8 @@ using Tailgrab.Clients.VRChat;
 using Tailgrab.Clients.XSOverlay;
 using Tailgrab.Common;
 using Tailgrab.Configuration;
+using Tailgrab.Events.Internal;
+using Tailgrab.Events.VRChat;
 using Tailgrab.LineHandler;
 using Tailgrab.Manager;
 using Tailgrab.MCP;
@@ -57,6 +59,14 @@ namespace Tailgrab
 
 
         private OBSClient? obsClient;
+
+        VRChatEventObservable _VRChatEventObservable = new VRChatEventObservable();
+
+        public VRChatEventObservable VRChatEventObservable { get => _VRChatEventObservable; }
+
+        InternalEventObservable _InternalEventObservable = new InternalEventObservable();
+
+        public InternalEventObservable InternalEventObservable { get => _InternalEventObservable; } 
 
         public ServiceRegistry(OBSClient obsClient, OfficeClient officeClient)
         {
@@ -143,6 +153,18 @@ namespace Tailgrab
 
                 _Logger.Info("Starting VR Chat Log Watch Thread...");
                 _fileTailer = new FileTailer(this);
+
+
+                // Set up the Observer pattern for event handling
+                _VRChatEventObservable.Subscribe(avatarManager);
+                _VRChatEventObservable.Subscribe(inventoryManager);
+                _VRChatEventObservable.Subscribe(playerManager);
+                _VRChatEventObservable.Subscribe(printManager);
+
+                _InternalEventObservable.Subscribe(avatarManager);
+                _InternalEventObservable.Subscribe(inventoryManager);
+                _InternalEventObservable.Subscribe(playerManager);
+                _InternalEventObservable.Subscribe(printManager);
 
                 _Logger.Info("All services started.");
             }
@@ -378,6 +400,24 @@ namespace Tailgrab
             }
         }
 
+        #region IVRChatEvent Management
+        public void Notify(IVRChatEvent vrChatEvent)
+        {
+            // Notify all subscribers of the event
+            _VRChatEventObservable.Notify(vrChatEvent);
+        }
+
+        #endregion
+
+        #region Internal Event Management
+        public void Notify(IInternalEvent internalEvent)
+        {
+            // Notify all subscribers of the event
+            _InternalEventObservable.Notify(internalEvent);
+        }
+
+        #endregion
+
         public static async Task ProcessEventQueue(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry)
         {
             if (SetupWizardHelper.IsFirstTimeSetup())
@@ -507,7 +547,7 @@ namespace Tailgrab
         {
             if (omniVoiceClient != null && omniVoiceClient.EnableTTSService)
             {
-                string outputDevice = GetMultiDevicePlayer()?.SelectedOutputDevice ?? MultiDevicePlayer.GetDefaultOutputDevice();
+                string outputDevice = MultiDevicePlayer.GetDefaultOutputDevice();
                 PublishVoiceCloneSpeechEvent(text, null, outputDevice);
             }
             else

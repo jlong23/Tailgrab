@@ -19,7 +19,7 @@ namespace Tailgrab.PlayerManagement.SetupWizard.Steps
 
         private void LoadSettings()
         {
-            EnableAICheckbox.IsChecked = !string.IsNullOrEmpty(ConfigStore.LoadSecret(CommonConst.Registry_Ollama_API_Key));
+            EnableAICheckbox.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Ollama_API_Key, false);
             OLLAMAEndpointBox.Text = ConfigStore.GetStoredKeyString(CommonConst.Registry_Ollama_API_Endpoint) ?? CommonConst.Default_Ollama_API_Endpoint;
             OLLAMAModelBox.Text = ConfigStore.GetStoredKeyString(CommonConst.Registry_Ollama_API_Model) ?? CommonConst.Default_Ollama_API_Model;
             AIEnabled_Changed(null, null);
@@ -37,6 +37,7 @@ namespace Tailgrab.PlayerManagement.SetupWizard.Steps
 
         public void SaveSettings()
         {
+            ConfigStore.PutStoredKeyBool(CommonConst.Registry_Ollama_API_Key, IsAIEnabled());
             if (IsAIEnabled())
             {
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Endpoint, GetOLLAMAEndpoint());

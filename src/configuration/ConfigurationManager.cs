@@ -175,7 +175,7 @@ namespace Tailgrab.Configuration
                             PatternTypeValue = PatternType.Default,
                             Pattern = null,
                             LogOutput = true,
-                            LogOutputColor = "0m",
+                            LogOutputColor = "Default",
                             Actions = new List<ActionBase>()
                         };
 
@@ -285,6 +285,12 @@ namespace Tailgrab.Configuration
                 case LineHandlerType.Logging:
                     handler = new LoggingLineHandler("", _serviceRegistry);
                     break;
+                case LineHandlerType.LocalAvatarChange:
+                    handler = new LocalAvatarChangeHandler(LocalAvatarChangeHandler.LOG_PATTERN, _serviceRegistry);
+                    break;
+                case LineHandlerType.LocalAvatarSecurity:
+                    handler = new LocalAvatarSecurityChange(LocalAvatarSecurityChange.LOG_PATTERN, _serviceRegistry);
+                    break;
                 case LineHandlerType.OnPlayerJoin:
                     handler = new OnPlayerJoinHandler(OnPlayerJoinHandler.LOG_PATTERN, _serviceRegistry);
                     break;
@@ -300,11 +306,17 @@ namespace Tailgrab.Configuration
                 case LineHandlerType.Print:
                     handler = new PrintHandler(PrintHandler.LOG_PATTERN, _serviceRegistry);
                     break;
+                case LineHandlerType.PropSpawned:
+                    handler = new PropSpawnedHandler(PropSpawnedHandler.LOG_PATTERN, _serviceRegistry);
+                    break;
                 case LineHandlerType.Quit:
                     handler = new QuitHandler(QuitHandler.LOG_PATTERN, _serviceRegistry);
                     break;
                 case LineHandlerType.Sticker:
                     handler = new StickerHandler(StickerHandler.LOG_PATTERN, _serviceRegistry);
+                    break;
+                case LineHandlerType.UserDeselected:
+                    handler = new QuickMenuDeSelectedUser(QuickMenuSelectedUser.LOG_PATTERN, _serviceRegistry);
                     break;
                 case LineHandlerType.UserSelected:
                     handler = new QuickMenuSelectedUser(QuickMenuSelectedUser.LOG_PATTERN, _serviceRegistry);
@@ -312,23 +324,17 @@ namespace Tailgrab.Configuration
                 case LineHandlerType.VTK:
                     handler = new VTKInitiatedHandler(VTKInitiatedHandler.LOG_PATTERN, _serviceRegistry);
                     break;
-                case LineHandlerType.VTKRequested:
-                    handler = new VTKRequestedHandler(VTKRequestedHandler.LOG_PATTERN, _serviceRegistry);
-                    break;
                 case LineHandlerType.VTKGroupMod:
                     handler = new VTKGroupModHandler(VTKGroupModHandler.LOG_PATTERN, _serviceRegistry);
+                    break;
+                case LineHandlerType.VTKRequested:
+                    handler = new VTKRequestedHandler(VTKRequestedHandler.LOG_PATTERN, _serviceRegistry);
                     break;
                 case LineHandlerType.WarnKick:
                     handler = new WarnKickHandler(WarnKickHandler.LOG_PATTERN, _serviceRegistry);
                     break;
                 case LineHandlerType.WorldChange:
                     handler = new WorldChangeHandler(WorldChangeHandler.LOG_PATTERN, _serviceRegistry);
-                    break;
-                case LineHandlerType.LocalAvatarChange:
-                    handler = new LocalAvatarChangeHandler(LocalAvatarChangeHandler.LOG_PATTERN, _serviceRegistry);
-                    break;
-                case LineHandlerType.LocalAvatarSecurity:
-                    handler = new LocalAvatarSecurityChange(LocalAvatarSecurityChange.LOG_PATTERN, _serviceRegistry);
                     break;
             }
 
@@ -453,21 +459,23 @@ namespace Tailgrab.Configuration
         Emoji,
         LiftUpError,
         Logging,
+        LocalAvatarChange,
+        LocalAvatarSecurity,
         OnPlayerJoin,
         OnPlayerNetwork,
         PenNetwork,
         PlayerModeration,
         Print,
-        Sticker,
-        VTK,
-        VTKRequested,
-        VTKGroupMod,
-        WarnKick,
-        UserSelected,
-        WorldChange,
+        PropSpawned,
         Quit,
-        LocalAvatarChange,
-        LocalAvatarSecurity
+        Sticker,
+        UserDeselected,
+        UserSelected,
+        VTK,
+        VTKGroupMod,
+        VTKRequested,
+        WarnKick,
+        WorldChange
     }
 
     public static class LineHandlerTypeExtensions
@@ -479,22 +487,25 @@ namespace Tailgrab.Configuration
                 LineHandlerType.AvatarChange => "Avatar Change Handler",
                 LineHandlerType.AvatarUnpack => "Avatar Unpack Handler",
                 LineHandlerType.Emoji => "Emoji Handler",
+                LineHandlerType.LiftUpError => "Lift Up Error Handler",
                 LineHandlerType.Logging => "Logging Handler",
+                LineHandlerType.LocalAvatarChange => "Local Avatar Change Handler",
+                LineHandlerType.LocalAvatarSecurity => "Avatar Security Handler",
                 LineHandlerType.OnPlayerJoin => "On Player Join Handler",
                 LineHandlerType.OnPlayerNetwork => "On Player Network Handler",
                 LineHandlerType.PenNetwork => "Pen Network Handler",
                 LineHandlerType.PlayerModeration => "Player Moderation Handler",
                 LineHandlerType.Print => "Print Handler",
-                LineHandlerType.Sticker => "Sticker Handler",
-                LineHandlerType.VTK => "VTK Initiated Handler",
-                LineHandlerType.VTKRequested => "VTK Requested Handler",
-                LineHandlerType.VTKGroupMod => "VTK Group Moderation Handler",
-                LineHandlerType.WarnKick => "Warn Kick Handler",
-                LineHandlerType.UserSelected => "User Selected Handler",
-                LineHandlerType.WorldChange => "World Change Handler",
+                LineHandlerType.PropSpawned => "Prop Spawned Handler",
                 LineHandlerType.Quit => "Quit Handler",
-                LineHandlerType.LocalAvatarChange => "Local Avatar Change Handler",
-                LineHandlerType.LocalAvatarSecurity => "Avatar Security Handler",
+                LineHandlerType.Sticker => "Sticker Handler",
+                LineHandlerType.UserDeselected => "User Deselected Handler",
+                LineHandlerType.UserSelected => "User Selected Handler",
+                LineHandlerType.VTK => "VTK Initiated Handler",
+                LineHandlerType.VTKGroupMod => "VTK Group Moderation Handler",
+                LineHandlerType.VTKRequested => "VTK Requested Handler",
+                LineHandlerType.WarnKick => "Warn Kick Handler",
+                LineHandlerType.WorldChange => "World Change Handler",
                 _ => "Unknown Handler",
             };
         }
@@ -514,7 +525,7 @@ namespace Tailgrab.Configuration
         public PatternType PatternTypeValue { get; set; }
         public string? Pattern { get; set; }
         public bool LogOutput { get; set; } = true;
-        public string LogOutputColor { get; set; } = "0m";
+        public string LogOutputColor { get; set; } = "Default";
         public List<ActionBase> Actions { get; set; } = new List<ActionBase>();
     }
 
@@ -532,39 +543,76 @@ namespace Tailgrab.Configuration
     }
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "actionTypeValue")]
-    [JsonDerivedType(typeof(OSCActionConfig), "OSCAction")]
     [JsonDerivedType(typeof(DelayActionConfig), "DelayAction")]
-    [JsonDerivedType(typeof(KeyStrokeConfig), "KeyPressAction")]
-    [JsonDerivedType(typeof(TTSActionConfig), "TTSAction")]
-    [JsonDerivedType(typeof(PlaySoundActionConfig), "PlaySoundAction")]
     [JsonDerivedType(typeof(HTTPGetActionConfig), "HTTPGetAction")]
     [JsonDerivedType(typeof(HTTPPostActionConfig), "HTTPPostAction")]
+    [JsonDerivedType(typeof(KeyStrokeConfig), "KeyPressAction")]
+    [JsonDerivedType(typeof(PlaySoundActionConfig), "PlaySoundAction")]
+    [JsonDerivedType(typeof(OSCActionConfig), "OSCAction")]
+    [JsonDerivedType(typeof(TTSActionConfig), "TTSAction")]
     public abstract class ActionBase
     {
         public ActionType ActionTypeValue { get; set; }
     }
 
 
+    public class DelayActionConfig : ActionBase
+    {
+        public int DelayMilliseconds { get; internal set; }
+        public int Milliseconds { get; set; } = 1000;
+
+        public DelayActionConfig()
+        {
+            ActionTypeValue = ActionType.DelayAction;
+        }
+    }
+
+    public class HTTPGetActionConfig : ActionBase
+    {
+        public string? cookies { get; set; } = string.Empty;
+        public int timeout { get; set; } = 10000;
+        public string? Url { get; set; }
+
+        public HTTPGetActionConfig()
+        {
+            ActionTypeValue = ActionType.HTTPGetAction;
+        }
+    }
+
+    public class HTTPPostActionConfig : ActionBase
+    {
+        public string? contentType { get; set; } = "application/json";
+        public string? cookies { get; set; } = string.Empty;
+        public string payload { get; set; } = string.Empty;
+        public int timeout { get; set; } = 10000;
+        public string? Url { get; set; }
+
+        public HTTPPostActionConfig()
+        {
+            ActionTypeValue = ActionType.HTTPPostAction;
+        }
+    }
+
+    public class KeyStrokeConfig : ActionBase
+    {
+        public string? Keys { get; set; }
+        public string? WindowTitle { get; set; }
+
+        public KeyStrokeConfig()
+        {
+            ActionTypeValue = ActionType.KeyPressAction;
+        }
+    }
+
     public class OSCActionConfig : ActionBase
     {
-        public string? ParameterName { get; set; }
         public VRChatOSCTypeEnum OscValueType { get; set; } = VRChatOSCTypeEnum.s;
+        public string? ParameterName { get; set; }
         public string? Value { get; set; }
 
         public OSCActionConfig()
         {
             ActionTypeValue = ActionType.OSCAction;
-        }
-    }
-
-    public class DelayActionConfig : ActionBase
-    {
-        public int Milliseconds { get; set; } = 1000;
-        public int DelayMilliseconds { get; internal set; }
-
-        public DelayActionConfig()
-        {
-            ActionTypeValue = ActionType.DelayAction;
         }
     }
 
@@ -578,53 +626,15 @@ namespace Tailgrab.Configuration
         }
     }
 
-    public class KeyStrokeConfig : ActionBase
-    {
-        public string? WindowTitle { get; set; }
-        public string? Keys { get; set; }
-
-        public KeyStrokeConfig()
-        {
-            ActionTypeValue = ActionType.KeyPressAction;
-        }
-    }
-
     public class TTSActionConfig : ActionBase
     {
+        public int Rate { get; set; } = 0;
         public string? Text { get; set; }
         public int Volume { get; set; } = 100;
-        public int Rate { get; set; } = 0;
 
         public TTSActionConfig()
         {
             ActionTypeValue = ActionType.TTSAction;
-        }
-    }
-
-    public class HTTPGetActionConfig : ActionBase
-    {
-        public string? Url { get; set; }
-
-        public string? cookies { get; set; } = string.Empty;
-        public int timeout { get; set; } = 10000;
-
-        public HTTPGetActionConfig()
-        {
-            ActionTypeValue = ActionType.HTTPGetAction;
-        }
-    }
-
-    public class HTTPPostActionConfig : ActionBase
-    {
-        public string? Url { get; set; }
-        public string? cookies { get; set; } = string.Empty;
-        public string? contentType { get; set; } = "application/json";
-        public string payload { get; set; } = string.Empty;
-        public int timeout { get; set; } = 10000;
-
-        public HTTPPostActionConfig()
-        {
-            ActionTypeValue = ActionType.HTTPPostAction;
         }
     }
 }

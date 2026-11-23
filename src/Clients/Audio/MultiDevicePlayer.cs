@@ -14,7 +14,6 @@ namespace Tailgrab.Clients.Audio
         private readonly List<IWavePlayer> _players = new();
         private readonly List<IWaveProvider> _readers = new();
         private static readonly MMDeviceEnumerator _enumerator = new();
-        public string SelectedOutputDevice { get; set; } = GetDefaultOutputDevice();
 
         #region Audio Channel Settings
         private Dictionary<string, AudioChannelSettings> _deviceSettings = new Dictionary<string, AudioChannelSettings>();
@@ -58,8 +57,7 @@ namespace Tailgrab.Clients.Audio
                     .FirstOrDefault(d => d.ID.Contains(e.DeviceId, StringComparison.OrdinalIgnoreCase));
                 _Logger.Info($"As Device {device?.ID} named : {device?.FriendlyName}");
 
-                // Notify subscribers of the device change
-                if (device != null)
+                if( device != null && device.DataFlow == DataFlow.Render)
                 {
                     RaiseOutputDeviceChanged(device.FriendlyName);
                 }
@@ -90,9 +88,13 @@ namespace Tailgrab.Clients.Audio
         {
             Stop(); // stop any previous playback            
 
+            _Logger.Debug($"Starting playback to {deviceNames.Count()} devices.");
+
             foreach (AudioChannelSettings item in deviceNames)
             {
-                if( item.IsMuted)
+                _Logger.Debug($"Attempting to play to device: {item.DeviceName} with volume: {item.Volume}, IsMuted: {item.IsMuted}");
+
+                if ( item.IsMuted)
                 {
                     _Logger.Debug($"Skipping muted device: {item.DeviceName}");
                     continue;
@@ -105,7 +107,11 @@ namespace Tailgrab.Clients.Audio
                         .FirstOrDefault(d => d.FriendlyName.Contains(item.DeviceName, StringComparison.OrdinalIgnoreCase));
 
                     if (device == null)
-                        throw new InvalidOperationException($"Render device not found: {item.DeviceName}");
+                    {
+                        _Logger.Warn($"Render device not found: {item.DeviceName}");
+                        continue;
+                    }
+
 
                     // Each device needs its own reader (independent playback position)
                     IWaveProvider reader = new RawSourceWaveStream(

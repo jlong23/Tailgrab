@@ -1,3 +1,4 @@
+using Microsoft.VisualBasic.ApplicationServices;
 using NLog;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -8,21 +9,21 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Tailgrab.Clients.Audio;
 using Tailgrab.Clients.Github;
 using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.Ollama;
-using Tailgrab.Clients.VRChat;
 using Tailgrab.Clients.OSC;
+using Tailgrab.Clients.VRChat;
 using Tailgrab.Common;
 using Tailgrab.Configuration;
 using Tailgrab.LineHandler;
 using Tailgrab.Manager;
 using Tailgrab.Models;
-using Tailgrab.PlayerManagement.Views;
 using Tailgrab.PlayerManagement.SetupWizard;
+using Tailgrab.PlayerManagement.Views;
 using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
-using Tailgrab.Clients.Audio;
 
 namespace Tailgrab.PlayerManagement
 {
@@ -463,6 +464,20 @@ namespace Tailgrab.PlayerManagement
             set { _Class04Foreground = value; OnPropertyChanged(nameof(Class04Foreground)); }
         }
 
+        private System.Windows.Media.Brush _StaffBackground = null!;
+        public System.Windows.Media.Brush StaffBackground
+        {
+            get => _StaffBackground;
+            set { _StaffBackground = value; OnPropertyChanged(nameof(StaffBackground)); }
+        }
+
+        private System.Windows.Media.Brush _StaffForeground = null!;
+        public System.Windows.Media.Brush StaffForeground
+        {
+            get => _StaffForeground;
+            set { _StaffForeground = value; OnPropertyChanged(nameof(StaffForeground)); }
+        }
+
         private System.Windows.Media.Brush _selectedBackground = null!;
         public System.Windows.Media.Brush SelectedBackground
         {
@@ -623,6 +638,30 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private ColorOption? _selectedStaffBackground;
+        public ColorOption? SelectedStaffBackground
+        {
+            get => _selectedStaffBackground;
+            set
+            {
+                _selectedStaffBackground = value;
+                if (value != null) StaffBackground = value.Brush;
+                OnPropertyChanged(nameof(SelectedStaffBackground));
+            }
+        }
+
+        private ColorOption? _selectedStaffForeground;
+        public ColorOption? SelectedStaffForeground
+        {
+            get => _selectedStaffForeground;
+            set
+            {
+                _selectedStaffForeground = value;
+                if (value != null) StaffForeground = value.Brush;
+                OnPropertyChanged(nameof(SelectedStaffForeground));
+            }
+        }
+
         private ColorOption? _selectedClass04Foreground;
         public ColorOption? SelectedClass04Foreground
         {
@@ -678,6 +717,8 @@ namespace Tailgrab.PlayerManagement
                 var class03Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground) ?? CommonConst.Default_HighlightClass_Class03_Foreground;
                 var class04Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background) ?? CommonConst.Default_HighlightClass_Class04_Background;
                 var class04Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground) ?? CommonConst.Default_HighlightClass_Class04_Foreground;
+                var staffBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Background) ?? CommonConst.Default_HighlightClass_Staff_Background;
+                var staffFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Foreground) ?? CommonConst.Default_HighlightClass_Staff_Foreground;
                 var selectedBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background) ?? CommonConst.Default_HighlightClass_Selected_Background;
                 var selectedFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground) ?? CommonConst.Default_HighlightClass_Selected_Foreground;
                 var mouseOverBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Background) ?? CommonConst.Default_HighlightClass_MouseOver_Background;
@@ -697,6 +738,8 @@ namespace Tailgrab.PlayerManagement
                 Class03Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class03Fg)!;
                 Class04Background = (System.Windows.Media.Brush)converter.ConvertFromString(class04Bg)!;
                 Class04Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class04Fg)!;
+                StaffBackground = (System.Windows.Media.Brush)converter.ConvertFromString(staffBg)!;
+                StaffForeground = (System.Windows.Media.Brush)converter.ConvertFromString(staffFg)!;
                 SelectedBackground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedBg)!;
                 SelectedForeground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedFg)!;
                 MouseOverBackground = (System.Windows.Media.Brush)converter.ConvertFromString(mouseOverBg)!;
@@ -758,6 +801,11 @@ namespace Tailgrab.PlayerManagement
                     ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background, SelectedClass04Background.Value);
                 if (SelectedClass04Foreground != null)
                     ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground, SelectedClass04Foreground.Value);
+                if (SelectedStaffBackground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Background, SelectedStaffBackground.Value);
+                if (SelectedStaffForeground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Foreground, SelectedStaffForeground.Value);
+
                 if (SelectedSelectedBackground != null)
                     ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background, SelectedSelectedBackground.Value);
                 if (SelectedSelectedForeground != null)
@@ -848,6 +896,7 @@ namespace Tailgrab.PlayerManagement
             AlertColorOptions.Add(new AlertColorOption("Class 2", "Class02", Class02Background, Class02Foreground));
             AlertColorOptions.Add(new AlertColorOption("Class 3", "Class03", Class03Background, Class03Foreground));
             AlertColorOptions.Add(new AlertColorOption("Class 4", "Class04", Class04Background, Class04Foreground));
+            AlertColorOptions.Add(new AlertColorOption("Staff", "Staff", StaffBackground, StaffForeground));
         }
 
 
@@ -868,9 +917,12 @@ namespace Tailgrab.PlayerManagement
             GroupWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
             GroupNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
             GroupCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            GroupStaffSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Sound_Alert_Key) ?? "*NONE";
+
             GroupWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
             GroupNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
             GroupCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+            GroupStaffColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Color_Alert_Key) ?? "Green";
 
             // Profile Alerts
             ProfileWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
@@ -897,9 +949,11 @@ namespace Tailgrab.PlayerManagement
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)GroupWarnSound.SelectedValue);
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)GroupNuisanceSound.SelectedValue);
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)GroupCrasherSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Sound_Alert_Key, (string)GroupStaffSound.SelectedValue);
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)GroupWarnColor.SelectedValue);
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)GroupNuisanceColor.SelectedValue);
                 SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)GroupCrasherColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Color_Alert_Key, (string)GroupStaffColor.SelectedValue);
 
                 // Group Alerts
                 SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)ProfileWarnSound.SelectedValue);
@@ -1456,6 +1510,9 @@ namespace Tailgrab.PlayerManagement
             if (!string.IsNullOrEmpty(vrUser)) VrUserBox.Text = vrUser;
             if (!string.IsNullOrEmpty(vrPass)) VrPassBox.ToolTip = "Stored (hidden)";
             if (!string.IsNullOrEmpty(vr2fa)) Vr2FaBox.ToolTip = "Stored (hidden)";
+
+            var isOllamaEnabled = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, false);
+            EnableOllama.IsChecked = isOllamaEnabled;
             if (!string.IsNullOrEmpty(ollamaKey)) VrOllamaBox.ToolTip = "Stored (hidden)";
             if (!string.IsNullOrEmpty(ollamaEndpoint)) VrOllamaEndpointBox.Text = ollamaEndpoint;
             if (!string.IsNullOrEmpty(ollamaModel)) VrOllamaModelBox.SelectedValue = ollamaModel;
@@ -2140,6 +2197,7 @@ namespace Tailgrab.PlayerManagement
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Prompt, VrOllamaPromptBox.Text ?? CommonConst.Default_Ollama_API_Prompt);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Image_Prompt, VrOllamaImagePromptBox.Text ?? CommonConst.Default_Ollama_API_Image_Prompt);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Model, (string)VrOllamaModelBox.SelectedValue ?? CommonConst.Default_Ollama_API_Model);
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, EnableOllama.IsChecked == true);
 
                 ConfigStore.PutStoredKeyBool(CommonConst.Registry_AI_MCP_Server_Enabled, StartMCPService.IsChecked == true);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_AI_MCP_Server_Port, MCPServerPort.Text ?? CommonConst.Default_AI_MCP_Server_Port);  
@@ -2803,6 +2861,23 @@ namespace Tailgrab.PlayerManagement
                 ApplyFilter(ActiveView, ActiveFilterBox.Text);
             }
         }
+
+        private void ActiveBanAvatars_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedActive != null)
+            {
+                PlayerViewModel pvm = SelectedActive;
+                foreach (PlayerViewModel pvm2 in ActivePlayers)
+                {
+                    if( pvm.AvatarName == pvm2.AvatarName)
+                    {
+                        // Ban each user with the same Avatar
+                        BanMgmtBanAllGroups(pvm2.UserId);
+                    }
+                }
+            }
+        }
+
 
         private void ActiveViewUserGroups_Click(object sender, RoutedEventArgs e)
         {
@@ -6313,6 +6388,33 @@ namespace Tailgrab.PlayerManagement
                     button.IsEnabled = false;
                 }
 
+                BanMgmtBanAllGroups(_currentBanMgmtUserId);
+
+                if (sender is System.Windows.Controls.Button btn)
+                {
+                    btn.IsEnabled = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error banning user from all groups");
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private async void BanMgmtBanAllGroups(string userId)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    return;
+                }
+
                 foreach (var item in _banMgmtGroupList)
                 {
                     if (string.IsNullOrWhiteSpace(item.GroupId))
@@ -6339,11 +6441,6 @@ namespace Tailgrab.PlayerManagement
                     // Small delay to avoid overwhelming the API
                     await Task.Delay(100);
                 }
-
-                if (sender is System.Windows.Controls.Button btn)
-                {
-                    btn.IsEnabled = true;
-                }
             }
             catch (Exception ex)
             {
@@ -6355,7 +6452,6 @@ namespace Tailgrab.PlayerManagement
                     MessageBoxImage.Error);
             }
         }
-
         private async void BanMgmtUnbanAllGroups_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -6852,6 +6948,7 @@ namespace Tailgrab.PlayerManagement
                         vm.DatabaseAlertType = vm.AlertType;
                         vm.UpdateAlertColors();
                         activityMessage += $"{result.Message}\n";
+                        _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(vm.AvatarId, vm.AlertType);
                     }
 
                     // Refresh the avatars database view if it's visible
@@ -6920,6 +7017,8 @@ namespace Tailgrab.PlayerManagement
                                     vm.DatabaseAlertType = vm.AlertType;
                                     vm.UpdateAlertColors();
                                     activityMessage += $"{result.Message}\n";
+
+                                    _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(vm.AvatarId, vm.AlertType);
                                 }
                             }
                         }
@@ -6956,6 +7055,7 @@ namespace Tailgrab.PlayerManagement
                     avatar.AlertType = AvatarSetAlertType;
                     avatar.DatabaseAlertType = AvatarSetAlertType;
                     avatar.UpdateAlertColors();
+                    _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(avatar.AvatarId, avatar.AlertType);
                 }
             }
         }
@@ -7763,7 +7863,6 @@ namespace Tailgrab.PlayerManagement
             }
         }
         #endregion
-
     }
 
     #region ViewModels

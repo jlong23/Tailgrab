@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Tailgrab.Common;
+using Tailgrab.Events.VRChat;
 using Tailgrab.PlayerManagement;
 
 namespace Tailgrab.LineHandler
@@ -27,12 +28,11 @@ namespace Tailgrab.LineHandler
                 string timestamp = m.Groups[VRC_DATETIME].Value;
                 string userName = m.Groups[VRC_DISPLAYNAME].Value;
                 string initiatedBy = m.Groups[VRC_INITIATED_DISPLAYNAME].Value;
-                if (LogOutput)
-                {
-                    logger.Info($"{COLOR_PREFIX}VTK : {userName} initiated by {initiatedBy}{COLOR_RESET.GetAnsiEscape()}");
-                }
+                TextToLog(LogLevel.Info, $"VTK : {userName} initiated by {initiatedBy}", true, COLOR_PREFIX);
 
-                Player? player = PlayerManager.VoteToKickEventGroup(userName, initiatedBy, $"Vote kick requested against player by {initiatedBy}.");
+                _serviceRegistry.Notify(new VTKGroupModerationEvent(userName, initiatedBy));
+
+                Player? player = PlayerManager.GetPlayerByDisplayName(userName);
                 Player? initatedPlayer = PlayerManager.GetPlayerByDisplayName(initiatedBy);
                 Dictionary<string, string> actionData = new Dictionary<string, string>
                 {

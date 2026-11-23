@@ -1,5 +1,6 @@
 ﻿using ConcurrentPriorityQueue.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using NLog;
@@ -7,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +19,8 @@ using Tailgrab.Clients.Ollama;
 using Tailgrab.Clients.VRCDB;
 using Tailgrab.Clients.XSOverlay;
 using Tailgrab.Common;
+using Tailgrab.Events.Internal;
+using Tailgrab.Events.VRChat;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.Views;
@@ -26,16 +30,16 @@ using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.Manager
 {
-    public class AvatarManager
+    public class AvatarManager : IObserver<IInternalEvent>, IObserver<IVRChatEvent>
     {
         protected static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
         private Task? _AmplitudeWatch;
         private readonly HttpClient _httpClient;
         private static ServiceRegistry? _serviceRegistry;
-        private static ConcurrentPriorityQueue<IHavePriority<int>, int> avatarEvaluationQueue = new();
+        private static ConcurrentPriorityQueue<IHavePriority<int>, int> _AvatarUnpackQueue = new();
         private static ConcurrentPriorityQueue<IHavePriority<int>, int> _AvatarCheckQueue = new();
-        private static Dictionary<String, DateTime> recentlyProcessedAvatars = [];
-        private static Dictionary<string, Avatar> avatarUnpackCache = new();
+        private static Dictionary<String, DateTime> _AmplitudeCachedAvatars = [];
+        private static Dictionary<string, Avatar> _AvatarUnpackCache = new();
 
         /// <summary>
         /// The path to the VRChat AppData directory.
@@ -53,8 +57,8 @@ namespace Tailgrab.Manager
             }
             _serviceRegistry = registry;
             _httpClient = new HttpClient();
-            _ = Task.Run(() => AvatarUnpackQueueTask(avatarEvaluationQueue, _serviceRegistry));
-            _ = Task.Run(() => AvatarCheckTask(_AvatarCheckQueue, _serviceRegistry));
+
+            StartAvatarQueues(registry);
 
             if (EnableAvatarModerationCaching)
             {
@@ -62,13 +66,36 @@ namespace Tailgrab.Manager
                 SyncAvatarModerations();
             }
 
+            StartAmplitudeWatcher();
+        }
+
+        public void StartAmplitudeWatcher()
+        {
             if (EnableAmplitudeCacheWatcher)
             {
                 // Start the Amplitude Cache watcher task on a background thread
-                string ampPath = VRChatAmplitudePath + Path.DirectorySeparatorChar;
-                _Logger.Info($"Starting Amplitude Cache watcher for: '{ampPath}'");
-                _AmplitudeWatch = Task.Run(() => WatchAmpCache(ampPath));
+                if (_AmplitudeWatch == null || _AmplitudeWatch.IsCompleted)
+                {
+                    string ampPath = VRChatAmplitudePath + Path.DirectorySeparatorChar;
+                    _Logger.Info($"Starting Amplitude Cache watcher for: '{ampPath}'");
+                    _AmplitudeWatch = Task.Run(() => WatchAmpCache(ampPath));
+                }
             }
+        }
+
+        public void StartAvatarQueues(ServiceRegistry serviceRegistry)
+        {
+            if(serviceRegistry == null)
+            {
+                _Logger.Warn("ServiceRegistry is not initialized.");
+                return;
+            }
+
+            // Start the Avatar Unpack Queue task on a background thread
+            _ = Task.Run(() => AvatarUnpackQueueProcessing(_AvatarUnpackQueue, serviceRegistry));
+
+            // Start the Avatar Check Queue task on a background thread
+            _ = Task.Run(() => AvatarCheckTask(_AvatarCheckQueue, serviceRegistry));
         }
 
         #region Configuration
@@ -85,41 +112,14 @@ namespace Tailgrab.Manager
         }
         #endregion
 
-
         #region Avatar Management
-        public void ProcessAvatarUnpack(string authorName, string avatarName)
-        {
-            string cacheKey = $"{avatarName} by {authorName}";
-            _Logger.Debug($"Enqueue Avatar Unpack Lookup : {cacheKey}");
 
-            try
-            {
-                if (avatarUnpackCache.ContainsKey(cacheKey))
-                {
-                    _Logger.Debug($"Avatar Unpack Cache Hit : {cacheKey}");
-                    Avatar avatar = avatarUnpackCache[cacheKey];
-                    UpdateMatchingAvatars(avatar);
-                    return;
-                }
-
-                AvatarUnpackProcess process = new(5, avatarName, authorName);
-                if (!IsAvatarUnpackInQueue(process.AvatarName, process.AuthorName))
-                {
-                    avatarEvaluationQueue.Enqueue(process);
-                }
-            }
-            catch (Exception ex)
-            {
-                _Logger.Error(ex, $"Error enqueueing avatar unpack process for avatar: {avatarName} by author: {authorName}");
-
-            }
-        }
         private bool IsAvatarUnpackInQueue(string avatarName, string authorName)
         {
-            return avatarEvaluationQueue.Any(item => ((AvatarUnpackProcess)item).AvatarName == avatarName && ((AvatarUnpackProcess)item).AuthorName == authorName);
+            return _AvatarUnpackQueue.Any(item => ((AvatarUnpackProcess)item).AvatarName == avatarName && ((AvatarUnpackProcess)item).AuthorName == authorName);
         }
 
-        public static async Task AvatarUnpackQueueTask(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry)
+        public static async Task AvatarUnpackQueueProcessing(ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry)
         {
             AvatarManager._Logger.Info($"Avatar Unpack Queue Running");
             while (true)
@@ -132,7 +132,7 @@ namespace Tailgrab.Manager
                     {
                         if (result.Value is AvatarUnpackProcess item && item.AvatarName != null && item.AuthorName != null)
                         {
-                            await AvatarUnpackHandler(item.AuthorName, item.AvatarName);
+                            await AvatarUnpackLookup(item.AuthorName, item.AvatarName);
                             continue;
                         }
                     }
@@ -151,8 +151,7 @@ namespace Tailgrab.Manager
             }
         }
 
-
-        public static async Task<Avatar?> AvatarUnpackHandler(string authorName, string avatarName)
+        public static async Task<Avatar?> AvatarUnpackLookup(string authorName, string avatarName)
         {
             if (_serviceRegistry == null)
             {
@@ -160,39 +159,41 @@ namespace Tailgrab.Manager
                 return null;
             }
 
-            string cacheKey = $"{avatarName} by {authorName}";
+            string? authorUserId = string.Empty;
+            string cacheKey = GetAvatarUnpackCacheKey(avatarName, authorName);
 
             // Check if the authorName is in the instance
             Player? player = PlayerManager.GetPlayerByDisplayName(authorName);
-            string? authorId = string.Empty;
             if (player != null)
             {
                 // Use it for the Search
-                authorId = player.UserId;
+                authorUserId = player.UserId;
             }
             else
             {
-                // Otherwise, search for the authorId using the VRChat API
-                authorId = await _serviceRegistry.GetVRChatAPIClient().SearchUserByDisplayName(authorName);
+                // Otherwise, search for the author UserId using the VRChat API
+                authorUserId = await _serviceRegistry.GetVRChatAPIClient().SearchUserByDisplayName(authorName);
             }
 
-            if (string.IsNullOrEmpty(authorId))
+            if (string.IsNullOrEmpty(authorUserId))
             {
-                _Logger.Warn($"Could not find author ID for author name: {authorName}");
+                _Logger.Warn($"Could not find author user ID for author name: {authorName}");
                 return null;
             }
 
             // Attempt to fine the Avatar by AuthorId and AvatarName, first checking for moderated avatars, then regular avatars
-            Avatar? avatar = await FindModeratedAvatarByAuthorIdAndName(authorId, avatarName);
+            Avatar? avatar = await FindWatchedAvatarByAuthorIdAndName(authorUserId, avatarName);
             if (avatar == null)
             {
-                avatar = await FindAvatarByAuthorIdAndName(authorId, avatarName);
+                avatar = await FindAvatarByAuthorIdAndName(authorUserId, avatarName);
             }
 
             if (avatar != null)
             {
-                avatarUnpackCache[cacheKey] = avatar;
-                _Logger.Info($"Unpack avatar: {avatar.Name} by author: {avatar.AuthorName} (ID: {avatar.Id})");
+                // Cache Avatar by AuthorName and AvatarName for future reference
+                _AvatarUnpackCache[cacheKey] = avatar;
+
+                _Logger.Info($"Identified avatar unpack: {avatar.Name} by author: {avatar.AuthorName} (ID: {avatar.Id})");
                 UpdateMatchingAvatars(avatar);
             }
 
@@ -219,7 +220,7 @@ namespace Tailgrab.Manager
             }
         }
 
-        public static async Task<Avatar?> FindModeratedAvatarByAuthorIdAndName(string authorId, string name)
+        public static async Task<Avatar?> FindWatchedAvatarByAuthorIdAndName(string authorId, string name)
         {
             if (_serviceRegistry == null)
             {
@@ -275,61 +276,6 @@ namespace Tailgrab.Manager
                 return result.Value;
             }
             return null;
-        }
-
-        public void SetAvatarForPlayer(string displayName, string avatarName)
-        {
-            if (_serviceRegistry == null)
-            {
-                _Logger.Warn("ServiceRegistry is not initialized.");
-                return;
-            }
-
-            PlayerManager.SetAvatarByDisplayName(displayName, avatarName);
-
-            Player? player = PlayerManager.AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.AvatarWatch, $"User switched to Avatar : {avatarName}"); ;
-            if (player != null && player.AvatarName != avatarName )
-            {
-                AvatarInfo? watchedAvatar = CheckAvatarByName(avatarName);
-                if (watchedAvatar != null)
-                {
-                    _Logger.Info($"** MODERATED AVATAR DETECTED for Player {displayName}: {avatarName} with AlertType {watchedAvatar.AlertType}");
-                    if (watchedAvatar.AlertType > AlertTypeEnum.None)
-                    {
-                        PlayerManager.AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.AvatarWatch, $"User has used a watched Avatar : {avatarName} alertType: {watchedAvatar.AlertType}");
-                        player.AddAlertMessage(AlertClassEnum.Avatar, watchedAvatar.AlertType, $"{avatarName}");
-                        OverlayManager overlay = _serviceRegistry.GetXSOverlay();
-
-                        Image? avatarAlert = null;
-
-                        _ = overlay.SendNotification(
-                            watchedAvatar.AlertType,
-                            "<b>Avatar Watch Alert</b>",
-                            $"<b>{displayName}</b> has used a watched Avatar <b><i>{avatarName}</i></b>",
-                            avatarAlert);
-                    }
-                }
-
-                player.AvatarName = avatarName;
-                player.AvatarId = string.Empty; // Reset AvatarId to null, will be updated when unpacked
-                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
-            }
-        }
-
-        public static PlayerAvatar UpdatePlayerAvatar(string avatarName, string uploadedBy)
-        {
-
-            if (PlayerManager.GetPlayerAvatarByName(avatarName) is PlayerAvatar playerAvatar )
-            {
-                return playerAvatar;
-            }
-            else
-            {
-                playerAvatar = new PlayerAvatar(avatarName, uploadedBy);
-                PlayerManager.SetPlayerAvatarByName(avatarName, playerAvatar);
-
-            }
-            return playerAvatar;
         }
         #endregion
 
@@ -454,14 +400,14 @@ namespace Tailgrab.Manager
 
         private static void EnqueueAvatarForCheck(string avatarId)
         {
-            if (recentlyProcessedAvatars.TryGetValue(avatarId, out DateTime dateTime))
+            if (_AmplitudeCachedAvatars.TryGetValue(avatarId, out DateTime dateTime))
             {
                 if ((DateTime.UtcNow - dateTime).TotalMinutes < 60)
                 {
                     return;
                 }
             }
-            recentlyProcessedAvatars.Add(avatarId, DateTime.UtcNow);
+            _AmplitudeCachedAvatars.Add(avatarId, DateTime.UtcNow);
 
             var queuedItem = new QueuedAvatarProcess(5, avatarId);
 
@@ -574,7 +520,7 @@ namespace Tailgrab.Manager
         public static async Task AvatarCheckTask(ConcurrentPriorityQueue<IHavePriority<int>, int> queue, ServiceRegistry serviceRegistry)
         {
             int processedCount = 0;
-            OllamaClient.logger.Info($"Avatar Queue Running");
+            OllamaClient._Logger.Info($"Avatar Queue Running");
             TailgrabDBContext dBContext = serviceRegistry.GetDBContext();
             while (true)
             {
@@ -684,11 +630,14 @@ namespace Tailgrab.Manager
                         dbContext.SaveChanges();
 
                         _Logger.Info($"Line {watch.LineNumber}: Set Watch State for Avatar ID '{watch.AvatarId}' /  '{avatarInfo.AvatarName} by {avatarInfo.UserName}' to Nuisance due to moderation.");
+                        _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(avatarInfo.AvatarId, avatarInfo.AlertType);
                     }
                     else
                     {
                         _Logger.Debug($"Line {watch.LineNumber}: Avatar ID '{watch.AvatarId}' already has Has an Alert, skipping.");
+                        _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(watch.AvatarId, watch.AlertType);
                     }
+
                 }
             }
             catch (Exception ex)
@@ -870,6 +819,21 @@ namespace Tailgrab.Manager
             }
 
             return result;
+        }
+
+
+        public void UpdateAvatarGlobalBlocking(string avatarId, AlertTypeEnum alertType)
+        {
+            if (alertType >= AlertTypeEnum.Nuisance)
+            {
+                Task.Run(() => _serviceRegistry.GetVRChatAPIClient().BlockAvatarGlobal(avatarId));
+                _Logger.Info($"Avatar {avatarId} was Globaly blocked");
+            }
+            else
+            {
+                Task.Run(() => _serviceRegistry.GetVRChatAPIClient().DeleteAvatarGlobal(avatarId));
+                _Logger.Info($"Avatar {avatarId} was Globaly un-blocked");
+            }
         }
 
         private static void UpdateAvatarInfoProperties(Avatar avatar, AvatarInfo avatarInfo)
@@ -1579,6 +1543,155 @@ namespace Tailgrab.Manager
                 //_Logger.Error(ex, $"Failed to read or parse Amplitude cache file '{filePath}'.");
                 return;
             }
+        }
+
+        #endregion
+
+        #region Event Processing
+        private void ProcessWorldChangeEvent()
+        {
+            _Logger.Info($"Flushing {_AvatarUnpackCache.Count} items from Unpack Cache.");
+            _AvatarUnpackCache.Clear();
+
+            _Logger.Info($"Flushing {_AvatarUnpackQueue.Count} items from Evaluation Queue.");
+            while (_AvatarUnpackQueue.TryTake(out var avatar)) { }
+        }
+
+        private void ProcessPlayerAvatarChange(string displayName, string avatarName)
+        {
+            _Logger.Debug($"Processing Player Avatar Change : {displayName} changed to {avatarName}");
+            if (_serviceRegistry == null) { return; }
+            if (displayName == null || avatarName == null) { return; }
+
+            PlayerManager.SetAvatarByDisplayName(displayName, avatarName);
+
+            // Add Player changed Log Event
+            Player? player = PlayerManager.AddPlayerEventByDisplayName(displayName, 
+                PlayerEvent.EventType.AvatarWatch, 
+                $"User switched to Avatar : {avatarName}");
+
+            if (player != null && player.AvatarName != avatarName)
+            {
+                CheckAvatarWatchList(player, avatarName);
+
+                player.AvatarName = avatarName;
+                player.AvatarId = CheckAvatarCache(avatarName);
+                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+            }
+        }
+
+        private void CheckAvatarWatchList(Player player, string avatarName)
+        {
+            AvatarInfo? watchedAvatar = CheckAvatarByName(avatarName);
+            if (watchedAvatar != null)
+            {
+                _Logger.Info($"** MODERATED AVATAR DETECTED for Player {player.DisplayName}: {avatarName} with AlertType {watchedAvatar.AlertType}");
+                if (watchedAvatar.AlertType > AlertTypeEnum.None)
+                {
+                    PlayerManager.AddPlayerEventByDisplayName(player.DisplayName, 
+                        PlayerEvent.EventType.AvatarWatch, 
+                        $"User has used a watched Avatar : {avatarName} alertType: {watchedAvatar.AlertType}");
+
+                    player.AddAlertMessage(AlertClassEnum.Avatar, watchedAvatar.AlertType, $"{avatarName}");
+
+                    PostOverlayAlert(player.DisplayName, avatarName, watchedAvatar.AlertType);
+                }
+            }
+        }
+
+        private string CheckAvatarCache(string avatarName)
+        {
+
+            List<Avatar> avatars = _AvatarUnpackCache.Values.ToList();
+            foreach( Avatar avatar in avatars )
+            {
+                if (avatar.Name == avatarName)
+                {
+                    _Logger.Debug($"Public Avatar Unpack Cache Hit : {avatarName} by {avatar.AuthorName}");
+                    return avatar.Id ?? string.Empty;
+                }
+            }
+
+            _Logger.Debug($"Public Avatar Unpack Cache Miss : {avatarName}");
+            return string.Empty;
+        }
+
+        private static string GetAvatarUnpackCacheKey(string avatarName, string authorName)
+        {
+            return $"{avatarName} by {authorName}";
+        }
+
+        private void QueueAvatarUnpackLookup( string avatarName, string authorName)
+        {
+            AvatarUnpackProcess process = new(5, avatarName, authorName);
+            if (!IsAvatarUnpackInQueue(avatarName, authorName))
+            {
+                _Logger.Debug($"Enqueue Avatar Lookup Process : {avatarName} by {authorName}");
+                _AvatarUnpackQueue.Enqueue(process);
+                return;
+            }
+            _Logger.Debug($"Avatar Lookup Process in Queue already : {avatarName} by {authorName}");
+        }
+
+        private void PostOverlayAlert(string displayName, string avatarName, AlertTypeEnum alertType)
+        {
+            if (_serviceRegistry == null) { return; }
+
+            OverlayManager overlay = _serviceRegistry.GetXSOverlay();
+            Image? avatarAlert = null;
+            _ = overlay.SendNotification(
+                alertType,
+                "<b>Avatar Watch Alert</b>",
+                $"<b>{displayName}</b> has used a watched Avatar <b><i>{avatarName}</i></b>",
+                avatarAlert);
+        }
+        #endregion
+
+        #region IObserver<IVRChatEvent> Implementation
+        public void OnNext(IVRChatEvent vrChatEvent)
+        {
+            switch (vrChatEvent.VRChatEventType)
+            {
+                case VRChatEventType.PlayerAvatarChange:
+                    PlayerAvatarChangeEvent playerAvatarChangeEvent = (PlayerAvatarChangeEvent)vrChatEvent;
+                    ProcessPlayerAvatarChange(playerAvatarChangeEvent.DisplayName, playerAvatarChangeEvent.AvatarName); 
+                    break;
+                case VRChatEventType.PlayerAvatarUnpack:
+                    PlayerAvatarUnpackEvent playerAvatarUnpackEvent = (PlayerAvatarUnpackEvent)vrChatEvent;
+                    QueueAvatarUnpackLookup(playerAvatarUnpackEvent.AvatarName, playerAvatarUnpackEvent.AuthorDisplayName);
+                    break;
+                case VRChatEventType.WorldChanged:
+                    //WorldChangedEvent worldChangedEvent = (WorldChangedEvent)vrChatEvent;
+                    ProcessWorldChangeEvent();
+                    break;
+                // Handle other VRChat event types here if needed
+                default:
+                    break;
+            }
+        }
+
+        public void OnNext(IInternalEvent internalEvent)
+        {
+            switch (internalEvent.InternalType)
+            {
+                // Handle other internal event types here if needed
+                default:
+                    _Logger.Debug($"Received unhandled internal event type: {internalEvent.InternalType}");
+                    break;
+            }
+
+        }
+
+        public void OnError(Exception error)
+        {
+            // Handle any errors that occur during event observation
+            _Logger.Error(error, "An error occurred while observing VRChat events.");
+        }
+
+        public void OnCompleted()
+        {
+            // Handle the completion of the event stream
+            _Logger.Debug("The event stream has completed.");
         }
 
         #endregion

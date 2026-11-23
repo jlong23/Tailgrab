@@ -13,6 +13,7 @@ using Tailgrab.Common;
 using Tailgrab.PlayerManagement.SetupWizard;
 using VRChat.API.Client;
 using VRChat.API.Model;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Tailgrab.Clients.VRChat
 {
@@ -24,6 +25,8 @@ namespace Tailgrab.Clients.VRChat
         private const string APP_CONTACT = "jlong@rabbitearsvideoproduction.com";
         private static readonly string UserAgent = $"{APP_NAME}/{API_VERSION}";
         private static Logger logger = LogManager.GetCurrentClassLogger();
+        private string? _currentUserId = null;
+        private CurrentUser? _CurrentUser = null;
 
         private static string LoadVersion()
         {
@@ -131,9 +134,6 @@ namespace Tailgrab.Clients.VRChat
                             }
                         }
 
-                        CurrentUser currentUser = (CurrentUser)response.ActualInstance;
-                        logger.Info($"Logged in as \"{currentUser.DisplayName}\"");
-
                         var cookies = _vrchat.GetCookies();
                         PersistCookies(cookies);
                     }
@@ -143,13 +143,33 @@ namespace Tailgrab.Clients.VRChat
                     System.Windows.MessageBox.Show("VR Chat Web API failed to log in, check the log file and restart Tailgrab.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
                     return false;
                 }
+
+                //CurrentUserLoginResponse signedInResp = await _vrchat.Authentication.GetCurrentUserAsync();
+                //CurrentUser currentUser = (CurrentUser)signedInResp.ActualInstance;
+                //_Logger.Info($"Logged in as \"{currentUser.DisplayName}\"");
+                //if (currentUser.Id != null)
+                //{
+                //    _currentUserId = currentUser.Id;
+                //    _CurrentUser = currentUser;
+                //}
             }
             catch (Exception ex)
             {
+                // @TODO Ugly hack to test if we can get the user info, if we can then we are logged in and cookies are valid.
+                // User is Lt_Shadow of Furry Hideout
+                var user = _vrchat.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
+                if (user.Value != null )
+                {
+                    var cookies = _vrchat.GetCookies();
+                    PersistCookies(cookies);
+                    return true;
+                }
+                    
                 logger.Error(ex, $"Failed to Log Into VRC and to save cookies': {ex.Message}");
                 System.Windows.MessageBox.Show($"Failed to Log Into VRChat Web API, check logs for details. Error: {ex.Message}", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
                 return false;
             }
+
 
             return true;
         }
@@ -414,14 +434,39 @@ namespace Tailgrab.Clients.VRChat
                 return null;
             }
 
-            UserResponse userResponse = _vrchat.Users.GetUser(userId);
             User? user = null;
-            if(userResponse != null && userResponse.ActualInstance != null)
+            PublicProfile profile = _vrchat.Users.GetPublicProfile(userId);
+            List<LimitedUserGroups> userGroups = _vrchat.Users.GetUserGroups(userId);
+            VRChatUserProfileEntry? newProfileEntry = null;
+            if (userId == _currentUserId)
             {
-                PublicProfile profile = _vrchat.Users.GetPublicProfile(userId);
-                List<LimitedUserGroups> userGroups = _vrchat.Users.GetUserGroups(userId);
-                VRChatUserProfileEntry? newProfileEntry = null;
-                if (userResponse.ActualInstance.GetType() == typeof(User))
+                CurrentUser currentUser = _CurrentUser;
+                newProfileEntry = new VRChatUserProfileEntry
+                {
+                    UserId = userId,
+                    DisplayName = currentUser.DisplayName,
+                    Bio = profile.Bio,
+                    BioLinks = profile.BioLinks,
+                    StatusDescription = string.IsNullOrEmpty(currentUser.StatusDescription) ? string.Empty : currentUser.StatusDescription,
+                    Pronouns = profile.Pronouns,
+                    ProfileIconUrl = profile.IconUrl,
+                    ProfileBannerUrl = profile.BannerUrl,
+                    JoinDate = currentUser.DateJoined,
+                    IsFriend = true,
+                    IsFriendRequesting = currentUser.FriendRequestStatus != null,
+                    AgeVerified = profile.AgeVerified,
+                    AgeVerificationStatus = profile.AgeVerificationStatus,
+                    Tags = currentUser.Tags,
+                    GroupMemberships = userGroups,
+                    LastFetched = DateTime.UtcNow
+                };
+            }
+            else
+            {
+                UserResponse userResponse = _vrchat.Users.GetUser(userId);
+                if (userResponse != null
+                    && userResponse.ActualInstance != null
+                    && userResponse.ActualInstance.GetType() == typeof(User))
                 {
                     user = (User)userResponse.ActualInstance;
                     newProfileEntry = new VRChatUserProfileEntry
@@ -444,35 +489,14 @@ namespace Tailgrab.Clients.VRChat
                         LastFetched = DateTime.UtcNow
                     };
                 }
+            }
 
-                if(userResponse.ActualInstance.GetType() == typeof(CurrentUser))
-                {
-                    CurrentUser currentUser = (CurrentUser)userResponse.ActualInstance;
-                    newProfileEntry = new VRChatUserProfileEntry
-                    {
-                        UserId = userId,
-                        DisplayName = currentUser.DisplayName,
-                        Bio = profile.Bio,
-                        BioLinks = profile.BioLinks,
-                        StatusDescription = string.IsNullOrEmpty(currentUser.StatusDescription) ? string.Empty : currentUser.StatusDescription,
-                        Pronouns = profile.Pronouns,
-                        ProfileIconUrl = profile.IconUrl,
-                        ProfileBannerUrl = profile.BannerUrl,
-                        JoinDate = currentUser.DateJoined,
-                        IsFriend = true,
-                        IsFriendRequesting = currentUser.FriendRequestStatus != null,
-                        AgeVerified = profile.AgeVerified,
-                        AgeVerificationStatus = profile.AgeVerificationStatus,
-                        Tags = currentUser.Tags,
-                        GroupMemberships = userGroups,
-                        LastFetched = DateTime.UtcNow
-                    };
-                }
-
+            if(newProfileEntry != null)
+            {
                 HttpClient client = new HttpClient();
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("TailGrab/1.0");
                 string bioText = profile.Bio ?? string.Empty;
-                if ( newProfileEntry?.BioLinks != null )
+                if (newProfileEntry?.BioLinks != null)
                 {
                     bioText += " " + string.Join(" ", newProfileEntry.BioLinks);
                 }
@@ -494,7 +518,7 @@ namespace Tailgrab.Clients.VRChat
                     return newProfileEntry;
                 }
             }
-
+                
             return null;
         }
 
@@ -1003,6 +1027,37 @@ namespace Tailgrab.Clients.VRChat
         }
         #endregion
 
+        #region Props
+
+        public async Task<PropsResponse?> GetPropById(string propId)
+        {
+            try
+            {
+                if (_vrchat == null)
+                {
+                    logger.Error("VRChat client not initialized");
+                    return null;
+                }
+
+                //Prop prop = _vrchat.Props.GetProp(propId);
+                //return prop;
+
+                HttpClient httpClient = CreateHttpClientWithCookies();
+                HttpResponseMessage response = await httpClient.GetAsync($"{URI_VRC_BASE_API}/api/1/props/{propId}");
+                response.EnsureSuccessStatusCode();
+                string responseContent = await response.Content.ReadAsStringAsync();
+                var propResponse = JsonConvert.DeserializeObject<PropsResponse>(responseContent);
+                return propResponse;
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error fetching prop by ID {propId}: {ex.Message}");
+                return null;
+            }
+        }
+
+        #endregion
+
         #region Cookie Persistence
         private static List<Cookie>? LoadCookies()
         {
@@ -1089,6 +1144,34 @@ namespace Tailgrab.Clients.VRChat
 
             return httpClient;
         }
+        #endregion
+
+        #region Public Response Types
+
+        ///
+        /// <summary>PropResponse: Cause the current VRC Community API is broken around Props.</summary>
+        /// 
+        public class PropsResponse
+        {
+            [JsonProperty("id")]
+            public string PropId { get; set; } = string.Empty;
+            
+            [JsonProperty("authorId")]
+            public string AuthorId { get; set; } = string.Empty;
+
+            [JsonProperty("authorName")]
+            public string AuthorName { get; set; } = string.Empty;
+            
+            [JsonProperty("name")]
+            public string Name { get; set; } = string.Empty;
+
+            [JsonProperty("description")]
+            public string Description { get; set; } = string.Empty;
+
+            [JsonProperty("thumbnailImageUrl")]
+            public string ThumbnailImageUrl { get; set; } = string.Empty;
+        }
+
         #endregion
 
         #region Non Public Helper Types

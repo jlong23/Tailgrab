@@ -52,6 +52,9 @@ namespace Tailgrab.Clients.OSC
         /// </summary>
         public void SendMessage(string message, bool notify = true)
         {
+            if(!EnableOSCService)
+                return;
+
             if (message.Length > MaxChatLength)
                 throw new ArgumentException($"Message exceeds {MaxChatLength} characters.");
 

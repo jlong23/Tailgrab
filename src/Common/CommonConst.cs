@@ -25,6 +25,7 @@ namespace Tailgrab.Common
         public const string Registry_VRChat_Web_2FactorKey = "VRCHAT_2FA";
 
         // Ollama API registry keys and defaults
+        public const string Registry_Ollama_API_Enabled = "OLLAMA_ENABLED";
         public const string Registry_Ollama_API_Key = "OLLAMA_API_KEY";
         public const string Registry_Ollama_API_Endpoint = "OLLAMA_API_ENDPOINT";
         public const string Registry_Ollama_API_Prompt = "OLLAMA_API_PROMPT";
@@ -93,6 +94,8 @@ namespace Tailgrab.Common
         public const string Registry_HighlightClass_Class03_Foreground = "HIGHLIGHT_CLASS03_FG";
         public const string Registry_HighlightClass_Class04_Background = "HIGHLIGHT_CLASS04_BG";
         public const string Registry_HighlightClass_Class04_Foreground = "HIGHLIGHT_CLASS04_FG";
+        public const string Registry_HighlightClass_Staff_Background = "HIGHLIGHT_STAFF_BG";
+        public const string Registry_HighlightClass_Staff_Foreground = "HIGHLIGHT_STAFF_FG";
         public const string Registry_HighlightClass_Selected_Background = "HIGHLIGHT_SELECTED_BG";
         public const string Registry_HighlightClass_Selected_Foreground = "HIGHLIGHT_SELECTED_FG";
         public const string Registry_HighlightClass_MouseOver_Background = "HIGHLIGHT_MOUSEOVER_BG";
@@ -111,6 +114,8 @@ namespace Tailgrab.Common
         public const string Default_HighlightClass_Class03_Foreground = "Yellow";
         public const string Default_HighlightClass_Class04_Background = "Black";
         public const string Default_HighlightClass_Class04_Foreground = "Yellow";
+        public const string Default_HighlightClass_Staff_Background = "Green";
+        public const string Default_HighlightClass_Staff_Foreground = "Black";
         public const string Default_HighlightClass_Selected_Background = "#FF464670";
         public const string Default_HighlightClass_Selected_Foreground = "#FFC8C881";
         public const string Default_HighlightClass_MouseOver_Background = "#FF464670";
@@ -123,6 +128,9 @@ namespace Tailgrab.Common
         public const string Registry_AI_MCP_Server_Enabled = "AI_MCP_SERVER_ENABLED";
         public const string Registry_AI_MCP_Server_Port = "AI_MCP_SERVER_PORT";
         public const string Default_AI_MCP_Server_Port = "7575";
+
+        public const string Registry_AI_MCP_Stdio_Enabled = "AI_MCP_STDIO_ENABLED";
+        public const string Registry_AI_MCP_Http_Enabled = "AI_MCP_HTTP_ENABLED";
 
 
         public const string Registry_OmniVoice_Enabled = "OMNIVOICE_ENABLED";

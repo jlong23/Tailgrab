@@ -1,12 +1,14 @@
 using NLog;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.IO;
-using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.XSOverlay;
 using Tailgrab.Common;
+using Tailgrab.Events.Internal;
+using Tailgrab.Events.VRChat;
 using Tailgrab.LineHandler;
 using Tailgrab.Models;
 using VRChat.API.Model;
@@ -14,16 +16,12 @@ using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.PlayerManagement
 {
-    public class PlayerManager
+    public class PlayerManager : IObserver<IVRChatEvent>, IObserver<IInternalEvent>
     {
-        private static ServiceRegistry serviceRegistry;
-        public PlayerManager(ServiceRegistry registry)
+        private ServiceRegistry _ServiceRegistry;
+        public PlayerManager( [Required] ServiceRegistry registry)
         {   
-            if(registry == null)
-            {
-                throw new ArgumentNullException(nameof(registry), "ServiceRegistry parameter cannot be null.");
-            }
-            serviceRegistry = registry;
+            _ServiceRegistry = registry;
         }
 
         private static Dictionary<string, Player> playersByUserId = [];
@@ -31,15 +29,17 @@ namespace Tailgrab.PlayerManagement
         private static Dictionary<string, string> userIdByDisplayName = [];
         private static Dictionary<string, string> avatarByDisplayName = [];
         private static Dictionary<string, PlayerAvatar> playerAvatarByName = [];
+
+        private static Dictionary<string, List<PlayerEvent>> _CachedPlayerEvents = [];
         public static WorldInstanceInfo CurrentSession = new WorldInstanceInfo(string.Empty, string.Empty);
 
-        private string LastPlayerLeaveEventDisplayName = string.Empty;
-        private string LastPlayerLeaveEventUserId = string.Empty;
+        public string LastPlayerLeaveEventDisplayName { get; set; } = string.Empty;
+        public string LastPlayerLeaveEventUserId { get; set; } = string.Empty;
 
         public static readonly AnsiColor COLOR_PREFIX_LEAVE = AnsiColor.Yellow;
         public static readonly AnsiColor COLOR_PREFIX_JOIN = AnsiColor.Green;
         public static readonly AnsiColor COLOR_RESET = AnsiColor.Reset;
-        protected static readonly Logger logger = LogManager.GetCurrentClassLogger();
+        protected static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
 
         // Event for UI and other listeners
         public static event EventHandler<PlayerChangedEventArgs>? PlayerChanged;
@@ -53,11 +53,12 @@ namespace Tailgrab.PlayerManagement
             return null;
         }
 
-        public static Player? GetPlayerByNetworkId(int networkId)
+        public Player? GetPlayerByNetworkId(int networkId)
         {
-            if (userIdByNetworkId.TryGetValue(networkId, out string? userId))
+
+            if (userIdByNetworkId.TryGetValue(networkId, out string? displayName))
             {
-                return GetPlayerByUserId(userId);
+                return GetPlayerByDisplayName(displayName);
             }
             return null;
         }
@@ -108,7 +109,7 @@ namespace Tailgrab.PlayerManagement
             }
             catch (Exception ex)
             {
-                logger.Error(ex, "Error raising PlayerChanged event");
+                _Logger.Error(ex, "Error raising PlayerChanged event");
             }
         }
 
@@ -124,39 +125,7 @@ namespace Tailgrab.PlayerManagement
             }
             catch (Exception ex)
             {
-                logger.Error(ex, "Error raising PlayerChanged event");
-            }
-        }
-
-        public async Task<WorldInstanceInfo> UpdateCurrentSession(string worldId, string instanceId)
-        {
-            WorldInstanceInfo worldInfo = await GetWorldInstanceInfo(worldId, instanceId);
-            CurrentSession = worldInfo;
-            await serviceRegistry.GetXSOverlay().Initialize();
-
-            bool recordImageEvent = ConfigStore.GetStoredKeyBool(CommonConst.Registry_OBS_StartRecordOnWorldJoin, false);
-            if (recordImageEvent)
-            {
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    await obsClient.SessionRecording(true, worldInfo );
-                }
-            }
-
-            return worldInfo;
-        }
-
-        public static async Task CloseSession()
-        {
-            bool recordImageEvent = ConfigStore.GetStoredKeyBool(CommonConst.Registry_OBS_StartRecordOnWorldJoin, false);
-            if (recordImageEvent)
-            {
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    await obsClient.SessionRecording(false, CurrentSession);
-                }
+                _Logger.Error(ex, "Error raising PlayerChanged event");
             }
         }
 
@@ -167,7 +136,7 @@ namespace Tailgrab.PlayerManagement
 
             if (!string.IsNullOrEmpty(worldInfo.WorldId))
             {
-                World? worldData = await serviceRegistry.GetVRChatAPIClient().GetWorldInfo(worldInfo.WorldId);
+                World? worldData = await _ServiceRegistry.GetVRChatAPIClient().GetWorldInfo(worldInfo.WorldId);
                 if (worldData != null)
                 {
                     worldInfo.WorldName = worldData.Name ?? string.Empty;
@@ -176,7 +145,7 @@ namespace Tailgrab.PlayerManagement
 
             if (!string.IsNullOrEmpty(worldInfo.GroupId))
             {
-                Result<Group?> groupResult = serviceRegistry.GetVRChatAPIClient().GetGroupById(worldInfo.GroupId);
+                Result<Group?> groupResult = _ServiceRegistry.GetVRChatAPIClient().GetGroupById(worldInfo.GroupId);
                 if (groupResult.Value != null)
                 {
                     worldInfo.GroupName = groupResult.Value.Name ?? string.Empty;
@@ -185,298 +154,17 @@ namespace Tailgrab.PlayerManagement
 
             if (!string.IsNullOrEmpty(worldInfo.UserId))
             {
-                User? userData = serviceRegistry.GetVRChatAPIClient().GetProfile(worldInfo.UserId);
+                User? userData = _ServiceRegistry.GetVRChatAPIClient().GetProfile(worldInfo.UserId);
                 if (userData != null)
                 {
                     worldInfo.UserName = userData.DisplayName ?? string.Empty;
                 }
             }
 
-            OBSClient? obsClient = serviceRegistry.GetOBSClient();
-            if (obsClient != null)
-            {
-                obsClient.ClearMessages();
-                obsClient.AddMessage($"Joining {worldInfo.ToStatusString()}", "yellow");
-            }
-
+            ClearOBSLogMessage();
+            SendOBSLogMessage($"Joining {worldInfo.ToStatusString()}", "yellow");
 
             return worldInfo;
-        }
-
-        public void PlayerJoined(string userId, string displayName, AbstractLineHandler handler)
-        {
-            Player? player;
-            if (!playersByUserId.TryGetValue(userId, out Player? value))
-            {
-                player = new Player(userId, displayName, CurrentSession);
-                if (handler.LogOutput)
-                {
-                    logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}Player Joined: {displayName} (ID: {userId}){COLOR_RESET.GetAnsiEscape()}");
-                }
-            }
-            else
-            {
-                // If existing, treat as update (display name may have changed etc.)
-                player = value;
-                if (player.DisplayName != displayName)
-                {
-                    // remove old display-name mapping if present
-                    if (!string.IsNullOrEmpty(player.DisplayName))
-                    {
-                        userIdByDisplayName.Remove(player.DisplayName);
-                    }
-                    player.DisplayName = displayName;
-                }
-            }
-
-            if (player == null)
-            {
-                logger.Error("PlayerJoined: Failed to create or retrieve player instance.");
-                return;
-            }
-
-            // Check for existing avatar mapping
-            if (avatarByDisplayName.TryGetValue(displayName, out string? avatarName))
-            {
-                if (avatarName != null)
-                {
-                    player.AvatarName = avatarName;
-                    player.Events.Add(new PlayerEvent(PlayerEvent.EventType.AvatarChange, $"Joined with Avatar: {avatarName}"));
-                    if (handler.LogOutput)
-                    {
-                        logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}\tAvatar on Join: {avatarName}{COLOR_RESET.GetAnsiEscape()}");
-                    }
-                }
-            }
-
-            serviceRegistry.GetGroupManager().CheckUserGroups(userId);
-            serviceRegistry.GetOllamaAPIClient().CheckUserProfile(userId);
-            playersByUserId[userId] = player;
-            userIdByDisplayName[displayName] = player.UserId;
-
-            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Added, player);
-
-            OBSClient? obsClient = serviceRegistry.GetOBSClient();
-            if (obsClient != null)
-            {
-                obsClient.AddMessage($"{displayName} joined instance.", "green");
-            }
-
-        }
-
-        public void PlayerLeft(string userId, string displayName, AbstractLineHandler handler)
-        {
-            LastPlayerLeaveEventDisplayName = displayName;
-            LastPlayerLeaveEventUserId  =  userId;
-
-            Player? player = GetPlayerByDisplayName(displayName);
-            if (player != null)
-            {
-                player.InstanceEndTime = DateTime.Now;
-                TimeSpan timeDifference = (TimeSpan)(player.InstanceEndTime - player.InstanceStartTime);
-                logger.Debug($"{displayName} session time: {timeDifference.TotalMinutes} minutes");
-                TailgrabDBContext dBContext = serviceRegistry.GetDBContext();
-
-                // Update or create UserInfo record with elapsed time
-                UserInfo? user = dBContext.UserInfos.Find(player.UserId);
-                if (user == null)
-                {
-                    user = new UserInfo
-                    {
-                        DisplayName = player.DisplayName,
-                        UserId = player.UserId,
-                        CreatedAt = DateTime.Now,
-                        UpdatedAt = DateTime.Now,
-                        ElapsedMinutes = timeDifference.TotalMinutes
-                    };
-                    dBContext.Add(user);
-                    dBContext.SaveChanges();
-                }
-                else
-                {
-                    user.DisplayName = player.DisplayName;
-                    user.UpdatedAt = DateTime.Now;
-                    user.ElapsedMinutes += timeDifference.TotalMinutes;
-                    dBContext.Update(user);
-                    dBContext.SaveChanges();
-                }
-
-                // Raise event with updated player before removing from internal dictionaries
-                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
-
-                userIdByDisplayName.Remove(displayName);
-                avatarByDisplayName.Remove(displayName);
-                userIdByNetworkId.Remove(player.NetworkId);
-                playersByUserId.Remove(player.UserId);
-                if (handler.LogOutput)
-                {
-                    PrintPlayerInfo(player);
-                }
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    obsClient.AddMessage($"{displayName} left instance.", "orange");
-                }
-            }
-        }
-
-        public async Task<VRChatUserProfileEntry?> LiftUpErrorHandler(AbstractLineHandler handler)
-        {
-            if( string.IsNullOrEmpty( LastPlayerLeaveEventUserId) || string.IsNullOrEmpty(LastPlayerLeaveEventDisplayName))
-            {
-                logger.Warn("LiftUpErrorHandler: Last player leave event data is missing. Cannot retrieve user profile.");
-                return null;
-            }
-
-            string userId = LastPlayerLeaveEventUserId;
-            string displayName = LastPlayerLeaveEventDisplayName;
-
-            Player? player;
-            if (!playersByUserId.TryGetValue(userId, out Player? value))
-            {
-                player = new Player(userId, displayName, CurrentSession);
-                if (handler.LogOutput)
-                {
-                    logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}LIFTUP Joined: {displayName} (ID: {userId}){COLOR_RESET.GetAnsiEscape()}");
-                }
-            }
-            else
-            {
-                // If existing, treat as update (display name may have changed etc.)
-                player = value;
-                if (player.DisplayName != displayName)
-                {
-                    // remove old display-name mapping if present
-                    if (!string.IsNullOrEmpty(player.DisplayName))
-                    {
-                        userIdByDisplayName.Remove(player.DisplayName);
-                    }
-                    player.DisplayName = displayName;
-                }
-            }
-
-            serviceRegistry.GetGroupManager().CheckUserGroups(userId);
-            serviceRegistry.GetOllamaAPIClient().CheckUserProfile(userId);
-            playersByUserId[userId] = player;
-            userIdByDisplayName[displayName] = player.UserId;
-
-            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Added, player);
-
-            if (player != null)
-            {
-                player.InstanceEndTime = DateTime.Now;
-                TimeSpan timeDifference = (TimeSpan)(player.InstanceEndTime - player.InstanceStartTime);
-                logger.Debug($"{displayName} session time: {timeDifference.TotalMinutes} minutes");
-                TailgrabDBContext dBContext = serviceRegistry.GetDBContext();
-
-                // Update or create UserInfo record with elapsed time
-                UserInfo? user = dBContext.UserInfos.Find(player.UserId);
-                if (user == null)
-                {
-                    user = new UserInfo
-                    {
-                        DisplayName = player.DisplayName,
-                        UserId = player.UserId,
-                        CreatedAt = DateTime.Now,
-                        UpdatedAt = DateTime.Now,
-                        ElapsedMinutes = timeDifference.TotalMinutes
-                    };
-                    dBContext.Add(user);
-                    dBContext.SaveChanges();
-                }
-                else
-                {
-                    user.DisplayName = player.DisplayName;
-                    user.UpdatedAt = DateTime.Now;
-                    user.ElapsedMinutes += timeDifference.TotalMinutes;
-                    dBContext.Update(user);
-                    dBContext.SaveChanges();
-                }
-
-                player.AddAlertMessage(AlertClassEnum.Moderation, AlertTypeEnum.Crasher, $"User has LIFTUP Error: {LastPlayerLeaveEventDisplayName}");
-
-                // Raise event with updated player before removing from internal dictionaries
-                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
-
-                userIdByDisplayName.Remove(displayName);
-                avatarByDisplayName.Remove(displayName);
-                userIdByNetworkId.Remove(player.NetworkId);
-                playersByUserId.Remove(player.UserId);
-                if (handler.LogOutput)
-                {
-                    PrintPlayerInfo(player);
-                }
-
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    obsClient.AddMessage($"{displayName} LIFTUP ERROR.", "red");
-                }
-
-                OverlayManager overlay = serviceRegistry.GetXSOverlay();
-                Image? groupAlert = null;
-                await Task.Run(() => overlay.SendNotification(
-                    AlertTypeEnum.Crasher,
-                    "<b>LIFTUP ERROR Alert</b>",
-                    $"<b>{player.DisplayName}</b> a VRChat Client LIFTUP Error.",
-                    groupAlert));
-
-                SoundManager.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
-
-                VRChatUserProfileEntry? userProfile = await serviceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(userId);
-                return userProfile;
-            }
-
-            logger.Warn("LiftUpErrorHandler: Could not retrieve user profile VRC.");
-            return null;
-        }
-
-        public static Player? PlayerModerationEvent( string userId, string moderationType )
-        {
-            Player? player = GetPlayerByUserId(userId);
-            if(player != null)
-            {
-                player.AddAlertMessage(AlertClassEnum.Moderation, AlertTypeEnum.Nuisance, $"User has been flagged for moderation: {moderationType}");
-                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    string html = Utility.GetHTMLResource("HtmlTemplates", "VTK_Template.html");
-
-                    // Build formatted string from the viewmodel alone
-                    var sb = new System.Text.StringBuilder();
-                    sb.AppendLine("<dl>");
-                    sb.AppendLine(player.ToHTML(true));
-                    sb.AppendLine($" Moderation Type: {moderationType}");
-                    sb.AppendLine("</dl>");
-                    var content = sb.ToString();
-
-                    string text = html.Replace("{content}", content);
-                    text = text.Replace("{thumbnailUrl}", player.ProfileImage);
-
-                    obsClient.AddMessage($"Player Moderation: {player.DisplayName} / {moderationType}", "red");
-                    string filename = $"{player.UserId}-{player.DisplayName}_{DateTime.Now:yyyyMMdd_HHmmss}";
-                    Task.Run(() => obsClient.EventPlayerModeration(player, text));
-                }
-
-            }
-
-            return player;
-        }
-
-        public static Player? AssignPlayerNetworkId(string displayName, int networkId)
-        {
-            Player? player = GetPlayerByDisplayName(displayName);
-            if (player != null)
-            {
-                player.NetworkId = networkId;
-                userIdByNetworkId[networkId] = player.UserId;
-            }
-
-            return player;
         }
 
         public static IEnumerable<Player> GetAllPlayers()
@@ -487,31 +175,6 @@ namespace Tailgrab.PlayerManagement
         public static IEnumerable<Player> GetAllPlayersByAvatarId(string avatarId)
         {
             return playersByUserId.Values.Where(p => p.AvatarId == avatarId);
-        }
-
-        public static void ClearAllPlayers(AbstractLineHandler handler)
-        {
-            foreach (var player in playersByUserId.Values)
-            {
-                player.InstanceEndTime = DateTime.Now;
-                if (handler.LogOutput)
-                {
-                    PrintPlayerInfo(player);
-                }
-                // Notify removed for each player
-                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
-            }
-
-            userIdByNetworkId.Clear();
-            playersByUserId.Clear();
-            userIdByDisplayName.Clear();
-            playerAvatarByName.Clear();
-
-            serviceRegistry.GetGroupManager().ClearQueue();
-            serviceRegistry.GetOllamaAPIClient().ClearQueue();
-
-            // Also a global cleared notification (consumers may want to reset)
-            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Cleared, new Player("", "", CurrentSession) { InstanceStartTime = DateTime.MinValue });
         }
 
         public static int GetPlayerCount()
@@ -530,33 +193,28 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        public static Player? UserInventorySpawnPublic(string imageUri, Player player, string contentType)
+        public Player? UserInventorySpawnPublic(string imageUri, Player player, string contentType)
         {
             bool recordImageEvent = ConfigStore.GetStoredKeyBool(CommonConst.Registry_OBS_UserImageSpawnEvents, false);
             if (recordImageEvent)
             {
                 if (player != null)
                 {
-                    logger.Info($"UserInventorySpawnPublic( {imageUri}, {player.DisplayName}, {contentType}");
+                    _Logger.Info($"UserInventorySpawnPublic( {imageUri}, {player.DisplayName}, {contentType}");
 
-                    string html = Utility.GetHTMLResource("HtmlTemplates", "Image_Template.html");
-
-                    // Build formatted string from the viewmodel alone
-                    var sb = new System.Text.StringBuilder();
-                    sb.AppendLine("<dl>");
-                    sb.AppendLine(player.ToHTML(true));
-                    sb.AppendLine("</dl>");
-                    var content = sb.ToString();
-
-                    string text = html.Replace("{content}", content);
-                    text = text.Replace("{thumbnailUrl}", imageUri);
-                    text = text.Replace("{contentType}", contentType);
-
-                    OBSClient? obsClient = serviceRegistry.GetOBSClient();
+                    OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
                     if (obsClient != null)
                     {
-                        obsClient.AddMessage($"{player.DisplayName} spawned {contentType}", "yellow");
-                        Task.Run(() => obsClient.ImageExposeEvent(text, player, contentType)).GetAwaiter().GetResult();
+                        var contentDict = new Dictionary<string, string>
+                        {
+                            { "content", $"<dl>{player.ToHTML(true)}</dl>" },
+                            { "thumbnailUrl", imageUri },
+                            { "contentType", contentType }
+                        };
+                        string html = BuildHtmlContent("Image_Template.html", contentDict);
+
+                        SendOBSLogMessage($"{player.DisplayName} spawned {contentType}", "yellow");
+                        Task.Run(() => obsClient.ImageExposeEvent(html, player, contentType)).GetAwaiter().GetResult();
                     }
                 }
             }
@@ -580,165 +238,49 @@ namespace Tailgrab.PlayerManagement
 
         public static void ClearSelectedUser()
         {
+            _Logger.Info("Clearing selected user(s)");
             foreach (Player item in playersByUserId.Values)
             {
                 if (item.IsSelected)
                 {
+                    _Logger.Info($"Clearing selected user: {item.DisplayName}");
                     item.IsSelected = false;
                     PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, item);
                 }
             }
         }
 
-        public string LocalAvatarId { get; set; } = string.Empty;
-
-        public string? SecurityFileURI(string securityId)
+        public static Player? GetSelectedUser()
         {
-            string avatarId = string.Empty;
-
-            if( string.IsNullOrEmpty( LocalAvatarId ))
-                return avatarId;
-
-            avatarId = LocalAvatarId;
-
-            // Check if the securityId is valid and matches the local avatar ID
-            string? securityFile = serviceRegistry.GetVRChatAPIClient().GetAvatarSecurityFile(securityId);
-            if (!string.IsNullOrEmpty(securityFile))
+            foreach (Player item in playersByUserId.Values)
             {
-                logger.Info($"SecurityFileURI: Security file retrieved for avatar {avatarId} with security ID {securityId}");
-
-                try
+                if (item.IsSelected)
                 {
-                    string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                    string tailgrabDataDir = Path.Combine(userProfile, "AppData", "Local", "Tailgrab");
-                    string securityDir = Path.Combine(tailgrabDataDir, "SecurityFiles");
-
-                    Directory.CreateDirectory(securityDir);
-
-                    string securityFilePath = Path.Combine(securityDir, $"{avatarId}_Security.json");
-
-                    var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
-                    var jsonDoc = JsonDocument.Parse(securityFile);
-                    string prettyJson = JsonSerializer.Serialize(jsonDoc.RootElement, jsonOptions);
-
-                    System.IO.File.WriteAllText(securityFilePath, prettyJson);
-                    logger.Info($"Security file saved to {securityFilePath}");
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"Failed to save security file for avatar {avatarId}");
+                    return item;
                 }
             }
-            else
-            {
-                logger.Warn($"SecurityFileURI: No security file found for avatar {avatarId} with security ID {securityId}");
-            }
-
-            return avatarId;
-        }
-
-        public void ClearSecurityFileURI()
-        {
-            LocalAvatarId = string.Empty;   
-        }
-
-
-        public static Player? VoteToKickEventPublic(string displayName, string eventDescription)
-        {
-            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, eventDescription);
-            if (player != null)
-            {
-                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"VTK");
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    string html = Utility.GetHTMLResource("HtmlTemplates", "VTK_Template.html");
-
-                    // Build formatted string from the viewmodel alone
-                    var sb = new System.Text.StringBuilder();
-                    sb.AppendLine("<dl>");
-                    sb.AppendLine(player.ToHTML(true));
-                    sb.AppendLine("</dl>");
-                    var content = sb.ToString();
-
-                    string text = html.Replace("{content}", content);
-                    text = text.Replace("{thumbnailUrl}", player.ProfileImage);
-
-                    obsClient.AddMessage($"{player.DisplayName} has a Vote to Kick", "red");
-                    Task.Run(() => obsClient.VTKRecording(player, text)).GetAwaiter().GetResult();
-                }
-            }
-
-            return player;
-        }
-
-        public static Player? VoteToKickEventGroup(string displayName, string initiatedBy, string eventDescription)
-        {
-            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, eventDescription);
-            if (player != null)
-            {
-                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"VTK");
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    string html = Utility.GetHTMLResource("HtmlTemplates", "VTK_Template.html");
-
-                    // Build formatted string from the viewmodel alone
-                    var sb = new System.Text.StringBuilder();
-                    sb.AppendLine("<dl>");
-                    sb.AppendLine(player.ToHTML(true));
-                    sb.AppendLine($" Initiated By: {initiatedBy}");
-                    sb.AppendLine("</dl>");
-                    var content = sb.ToString();
-
-                    string text = html.Replace("{content}", content);
-                    text = text.Replace("{thumbnailUrl}", player.ProfileImage);
-
-                    obsClient.AddMessage($"{player.DisplayName} has a Vote to Kick initiated by {initiatedBy}", "red");
-                    Task.Run(() => obsClient.VTKRecording(player, text)).GetAwaiter().GetResult();
-                }
-            }
-
-            return player;
-        }
-
-        public static Player? BanKickWarnEventGroup(string displayName, string eventDescription, string action)
-        {
-            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, eventDescription);
-            if (player != null)
-            {
-                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"{action}");
-
-                OBSClient? obsClient = serviceRegistry.GetOBSClient();
-                if (obsClient != null)
-                {
-                    string html = Utility.GetHTMLResource("HtmlTemplates", "BanKickWarn_Template.html");
-                    // Build formatted string from the viewmodel alone
-                    var sb = new System.Text.StringBuilder();
-                    sb.AppendLine("<dl>");
-                    sb.AppendLine(player.ToHTML(true));
-                    sb.AppendLine("</dl>");
-                    var content = sb.ToString();
-                    string text = html.Replace("{content}", content);
-                    text = text.Replace("{thumbnailUrl}", player.ProfileImage);
-                    text = text.Replace("{action}", action);
-                    text = text.Replace("{displayName}", player.DisplayName);
-                
-                    obsClient.AddMessage($"{player.DisplayName} has been {action}", "red");
-                    Task.Run(() => obsClient.BanKickWarnRecording(player, text, action)).GetAwaiter().GetResult();
-                }
-            }
-            return player;
+            return null;
         }
 
         public static Player? AddPlayerEventByDisplayName(string displayName, PlayerEvent.EventType eventType, string eventDescription)
         {
-
             if (userIdByDisplayName.TryGetValue(displayName, out string? userId))
             {
+                // If we have a userId, we can add the event directly to the player
                 return AddPlayerEventByUserId(userId, eventType, eventDescription);
+            } 
+            else
+            {
+                // Store the Events in the Cache when we get the userId later, we can add them to the player
+                if (_CachedPlayerEvents.TryGetValue(displayName, out var events))
+                {
+                    events.Add(new PlayerEvent(eventType, eventDescription));
+                    _CachedPlayerEvents[displayName] = events;
+                }
+                else
+                {
+                    _CachedPlayerEvents[displayName] = new List<PlayerEvent> { new PlayerEvent(eventType, eventDescription) };
+                }
             }
 
             return null;
@@ -758,7 +300,7 @@ namespace Tailgrab.PlayerManagement
 
         private static void PrintPlayerInfo(Player player)
         {
-            logger.Info($"{COLOR_PREFIX_LEAVE.GetAnsiEscape()}Player Left: \n{player}{COLOR_RESET.GetAnsiEscape()}");
+            _Logger.Info($"{COLOR_PREFIX_LEAVE.GetAnsiEscape()}Player Left: \n{player}{COLOR_RESET.GetAnsiEscape()}");
         }
 
         internal static void AddPenEventByDisplayName(string displayName, string eventText)
@@ -775,12 +317,12 @@ namespace Tailgrab.PlayerManagement
         {
             if (vrcProfile != null && vrcProfile.UserId != null)
             {
-                TailgrabDBContext dbContext = serviceRegistry.GetDBContext();
+                TailgrabDBContext dbContext = _ServiceRegistry.GetDBContext();
                 Player? player = GetPlayerByUserId(vrcProfile.UserId);
                 if (player != null)
                 {
                     player.DateJoined = vrcProfile.JoinDate;
-                    logger.Debug($"Updated UserInfo for userInfo {vrcProfile.DisplayName} (ID: {vrcProfile.UserId}) with DateJoined: {vrcProfile.JoinDate} and ProfileHash: {profileHash}; {player.ProfileElapsedTime}");
+                    _Logger.Debug($"Updated UserInfo for userInfo {vrcProfile.DisplayName} (ID: {vrcProfile.UserId}) with DateJoined: {vrcProfile.JoinDate} and ProfileHash: {profileHash}; {player.ProfileElapsedTime}");
                 }
 
                 // Update or create UserInfo record with elapsed time
@@ -812,7 +354,7 @@ namespace Tailgrab.PlayerManagement
             }
             else
             {
-                logger.Warn($"Attempted to update player userInfo info from VRC user, but user was null");
+                _Logger.Warn($"Attempted to update player userInfo info from VRC user, but user was null");
                 return null;
             }
         }
@@ -848,11 +390,11 @@ namespace Tailgrab.PlayerManagement
                     timestamp = DateTime.UtcNow
                 };
 
-                serviceRegistry.GetSubscriptionManager().PublishNotification("selected_player_changed", notificationData);
+                _ServiceRegistry.GetSubscriptionManager().PublishNotification("selected_player_changed", notificationData);
             }
             catch (Exception ex)
             {
-                logger.Error(ex, "Error publishing selected player change notification");
+                _Logger.Error(ex, "Error publishing selected player change notification");
             }
         }
 
@@ -886,6 +428,609 @@ namespace Tailgrab.PlayerManagement
 
             string key = CommonConst.ConfigRegistryPath + "\\" + alertKey + "\\" + alertType.ToString();
             return ConfigStore.GetStoredKeyString(key, CommonConst.Color_Alert_Key) ?? "None";
+        }
+
+        #endregion
+
+        #region Event Handling Consumers
+
+        public string LocalAvatarId { get; set; } = string.Empty;
+
+        private void OnAvatarSecurityURI(string securityId)
+        {
+            string avatarId = string.Empty;
+
+            if (string.IsNullOrEmpty(LocalAvatarId))
+                return;
+
+            avatarId = LocalAvatarId;
+
+            // Check if the securityId is valid and matches the local avatar ID
+            string? securityFile = _ServiceRegistry.GetVRChatAPIClient().GetAvatarSecurityFile(securityId);
+            if (!string.IsNullOrEmpty(securityFile))
+            {
+                _Logger.Info($"SecurityFileURI: Security file retrieved for avatar {avatarId} with security ID {securityId}");
+
+                try
+                {
+                    string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    string tailgrabDataDir = Path.Combine(userProfile, "AppData", "Local", "Tailgrab");
+                    string securityDir = Path.Combine(tailgrabDataDir, "SecurityFiles");
+
+                    Directory.CreateDirectory(securityDir);
+
+                    string securityFilePath = Path.Combine(securityDir, $"{avatarId}_Security.json");
+
+                    var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+                    var jsonDoc = JsonDocument.Parse(securityFile);
+                    string prettyJson = JsonSerializer.Serialize(jsonDoc.RootElement, jsonOptions);
+
+                    System.IO.File.WriteAllText(securityFilePath, prettyJson);
+                    _Logger.Info($"Security file saved to {securityFilePath}");
+                }
+                catch (Exception ex)
+                {
+                    _Logger.Error(ex, $"Failed to save security file for avatar {avatarId}");
+                }
+            }
+            else
+            {
+                _Logger.Warn($"SecurityFileURI: No security file found for avatar {avatarId} with security ID {securityId}");
+            }
+        }
+
+        private void ClearSecurityFileURI()
+        {
+            LocalAvatarId = string.Empty;
+        }
+
+
+        private void OnPlayerJoined(string userId, string displayName, bool logOutput)
+        {
+            Player? player;
+            if (!playersByUserId.TryGetValue(userId, out Player? value))
+            {
+                player = new Player(userId, displayName, CurrentSession);
+                if (logOutput)
+                    _Logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}Player Joined: {displayName} (ID: {userId}){COLOR_RESET.GetAnsiEscape()}");
+
+                if (_CachedPlayerEvents.TryGetValue(displayName, out var events))
+                {
+                    player.Events.AddRange(events);
+                    _CachedPlayerEvents.Remove(displayName);
+                }
+            }
+            else
+            {
+                // If existing, treat as update (display name may have changed etc.)
+                player = value;
+                if (player.DisplayName != displayName)
+                {
+                    // remove old display-name mapping if present
+                    if (!string.IsNullOrEmpty(player.DisplayName))
+                        userIdByDisplayName.Remove(player.DisplayName);
+
+                    player.DisplayName = displayName;
+                }
+            }
+
+            if (player == null)
+            {
+                _Logger.Error("PlayerJoined: Failed to create or retrieve player instance.");
+                return;
+            }
+
+            // Check for existing avatar mapping
+            if (avatarByDisplayName.TryGetValue(displayName, out string? avatarName))
+            {
+                if (avatarName != null)
+                {
+                    player.AvatarName = avatarName;
+                    player.Events.Add(new PlayerEvent(PlayerEvent.EventType.AvatarChange, $"Joined with Avatar: {avatarName}"));
+                    if (logOutput)
+                        _Logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}\tAvatar on Join: {avatarName}{COLOR_RESET.GetAnsiEscape()}");
+                }
+            }
+
+            _ServiceRegistry.GetGroupManager().CheckUserGroups(userId);
+            _ServiceRegistry.GetOllamaAPIClient().CheckUserProfile(userId);
+            playersByUserId[userId] = player;
+            userIdByDisplayName[displayName] = player.UserId;
+
+            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Added, player);
+
+            SendOBSLogMessage($"Player Joined: {displayName} (ID: {userId})", "green");
+        }
+
+        public void OnPlayerLeft(string userId, string displayName, bool logOutput)
+        {
+            LastPlayerLeaveEventDisplayName = displayName;
+            LastPlayerLeaveEventUserId = userId;
+
+            Player? player = GetPlayerByDisplayName(displayName);
+            if (player != null)
+            {
+                player.InstanceEndTime = DateTime.Now;
+                TimeSpan timeDifference = (TimeSpan)(player.InstanceEndTime - player.InstanceStartTime);
+                _Logger.Debug($"{displayName} session time: {timeDifference.TotalMinutes} minutes");
+                TailgrabDBContext dBContext = _ServiceRegistry.GetDBContext();
+
+                // Update or create UserInfo record with elapsed time
+                UserInfo? user = dBContext.UserInfos.Find(player.UserId);
+                if (user == null)
+                {
+                    user = new UserInfo
+                    {
+                        DisplayName = player.DisplayName,
+                        UserId = player.UserId,
+                        CreatedAt = DateTime.Now,
+                        UpdatedAt = DateTime.Now,
+                        ElapsedMinutes = timeDifference.TotalMinutes
+                    };
+                    dBContext.Add(user);
+                    dBContext.SaveChanges();
+                }
+                else
+                {
+                    user.DisplayName = player.DisplayName;
+                    user.UpdatedAt = DateTime.Now;
+                    user.ElapsedMinutes += timeDifference.TotalMinutes;
+                    dBContext.Update(user);
+                    dBContext.SaveChanges();
+                }
+
+                // Raise event with updated player before removing from internal dictionaries
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
+
+                userIdByDisplayName.Remove(displayName);
+                avatarByDisplayName.Remove(displayName);
+                userIdByNetworkId.Remove(player.NetworkId);
+                playersByUserId.Remove(player.UserId);
+                if (logOutput)
+                {
+                    PrintPlayerInfo(player);
+                }
+
+                SendOBSLogMessage($"Player Left: {displayName} (ID: {userId})", "orange");
+            }
+        }
+
+        private void OnVoteToKickGroupMod(string displayName, string initiatedBy)
+        {
+            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, $"Vote kick requested against player by {initiatedBy}.");
+            if (player != null)
+            {
+                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"VTK");
+
+                OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                if (obsClient != null)
+                {
+                    var contentDict = new Dictionary<string, string>
+                    {
+                        { "content", $"<dl>{player.ToHTML(true)}</dl>" },
+                        { "thumbnailUrl", player.ProfileImage }
+                    };
+                    string html = BuildHtmlContent("VTK_Template.html", contentDict);
+
+                    Task.Run(() => obsClient.VTKRecording(player, html)).GetAwaiter().GetResult();
+                    SendOBSLogMessage($"Player Vote to Kick: {player.DisplayName} / initiated by {initiatedBy}", "red");
+                }
+            }
+        }
+
+        private void OnVoteToKick(string displayName, bool initiated)
+        {
+            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, $"Vote to Kick {(initiated ? "initiated" : "requested")} against player {displayName}.");
+            if (player != null)
+            {
+                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"VTK");
+
+                OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                if (obsClient != null)
+                {
+                    var contentDict = new Dictionary<string, string>
+                    {
+                        { "content", $"<dl>{player.ToHTML(true)}</dl>" },
+                        { "thumbnailUrl", player.ProfileImage }
+                    };
+                    string html = BuildHtmlContent("VTK_Template.html", contentDict);
+
+                    Task.Run(() => obsClient.VTKRecording(player, html)).GetAwaiter().GetResult();
+                    SendOBSLogMessage($"Player Vote to Kick: {player.DisplayName} / {(initiated ? "initiated" : "requested")}", "red");
+                }
+            }
+        }
+
+        private void OnPlayerModerationEvent(string userId, string moderationType)
+        {
+            Player? player = GetPlayerByUserId(userId);
+            if (player != null)
+            {
+                player.AddAlertMessage(AlertClassEnum.Moderation, AlertTypeEnum.Nuisance, $"User has been flagged for moderation: {moderationType}");
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+
+                OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                if (obsClient != null)
+                {
+                    var contentDict = new Dictionary<string, string>
+                    {
+                        { "content", $"<dl>{player.ToHTML(true)} Moderation Type: {moderationType}</dl>" },
+                        { "thumbnailUrl", player.ProfileImage }
+                    };
+
+                    string html = BuildHtmlContent("VTK_Template.html", contentDict);
+                    Task.Run(() => obsClient.EventPlayerModeration(player, html));
+                    SendOBSLogMessage($"Player Moderation: {player.DisplayName} / {moderationType}", "red");
+                }
+            }
+        }
+
+        private void OnAssignPlayerNetworkId(string displayName, int networkId)
+        {
+            _Logger.Info($"Assigned Network ID {networkId} to player {displayName} (ID: {networkId}");
+            userIdByNetworkId[networkId] = displayName;
+            AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.PenActivity, $"Assigned Network ID {networkId} to player {displayName}.");
+            
+            Player? player = GetPlayerByDisplayName(displayName);
+            if( player != null)
+            {
+                player.NetworkId = networkId;
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+            }
+        }
+
+        private void OnPenNetworkChange(string displayName, string penColor, bool isFrom)
+        {
+            Player? player = GetPlayerByDisplayName(displayName);
+            if (player != null)
+            {
+                player.PenActivity = $"{(isFrom ? "Lost" : "Took")} Pen '{penColor}'.";
+                AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.PenActivity, player.PenActivity);
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+            }
+        }
+
+
+        private void OnLiftUpErrorHandler(bool logOutput)
+        {
+            if (string.IsNullOrEmpty(LastPlayerLeaveEventUserId) || string.IsNullOrEmpty(LastPlayerLeaveEventDisplayName))
+            {
+                _Logger.Warn("LiftUpErrorHandler: Last player leave event data is missing. Cannot retrieve user profile.");
+                return;
+            }
+
+            // Most of this is OnPlayerJoined logic, but we are handling a leave event that is likely due to a LIFTUP error, so we want to re-add the player and log the error.
+            string userId = LastPlayerLeaveEventUserId;
+            string displayName = LastPlayerLeaveEventDisplayName;
+
+            Player? player;
+            if (!playersByUserId.TryGetValue(userId, out Player? value))
+            {
+                player = new Player(userId, displayName, CurrentSession);
+                if (logOutput)  
+                    _Logger.Info($"{COLOR_PREFIX_JOIN.GetAnsiEscape()}LIFTUP Joined: {displayName} (ID: {userId}){COLOR_RESET.GetAnsiEscape()}");
+            }
+            else
+            {
+                // If existing, treat as update (display name may have changed etc.)
+                player = value;
+                if (player.DisplayName != displayName)
+                {
+                    // remove old display-name mapping if present
+                    if (!string.IsNullOrEmpty(player.DisplayName))
+                    {
+                        userIdByDisplayName.Remove(player.DisplayName);
+                    }
+                    player.DisplayName = displayName;
+                }
+            }
+
+            _ServiceRegistry.GetGroupManager().CheckUserGroups(userId);
+            _ServiceRegistry.GetOllamaAPIClient().CheckUserProfile(userId);
+            playersByUserId[userId] = player;
+            userIdByDisplayName[displayName] = player.UserId;
+
+            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Added, player);
+
+            if (player != null)
+            {
+                player.InstanceEndTime = DateTime.Now;
+                TimeSpan timeDifference = (TimeSpan)(player.InstanceEndTime - player.InstanceStartTime);
+                _Logger.Debug($"{displayName} session time: {timeDifference.TotalMinutes} minutes");
+                TailgrabDBContext dBContext = _ServiceRegistry.GetDBContext();
+
+                // Update or create UserInfo record with elapsed time
+                UserInfo? user = dBContext.UserInfos.Find(player.UserId);
+                if (user == null)
+                {
+                    user = new UserInfo
+                    {
+                        DisplayName = player.DisplayName,
+                        UserId = player.UserId,
+                        CreatedAt = DateTime.Now,
+                        UpdatedAt = DateTime.Now,
+                        ElapsedMinutes = timeDifference.TotalMinutes
+                    };
+                    dBContext.Add(user);
+                    dBContext.SaveChanges();
+                }
+                else
+                {
+                    user.DisplayName = player.DisplayName;
+                    user.UpdatedAt = DateTime.Now;
+                    user.ElapsedMinutes += timeDifference.TotalMinutes;
+                    dBContext.Update(user);
+                    dBContext.SaveChanges();
+                }
+
+                player.AddAlertMessage(AlertClassEnum.Moderation, AlertTypeEnum.Crasher, $"User has LIFTUP Error: {LastPlayerLeaveEventDisplayName}");
+
+                // Raise event with updated player before removing from internal dictionaries
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
+
+                userIdByDisplayName.Remove(displayName);
+                avatarByDisplayName.Remove(displayName);
+                userIdByNetworkId.Remove(player.NetworkId);
+                playersByUserId.Remove(player.UserId);
+                if (logOutput)
+                    PrintPlayerInfo(player);
+
+                SendOBSLogMessage($"LIFTUP ERROR: {displayName} (ID: {userId})", "red");
+                
+                OverlayManager overlay = _ServiceRegistry.GetXSOverlay();
+                Image? groupAlert = null;
+                Task.Run(() => overlay.SendNotification(
+                    AlertTypeEnum.Crasher,
+                    "<b>LIFTUP ERROR Alert</b>",
+                    $"<b>{player.DisplayName}</b> a VRChat Client LIFTUP Error.",
+                    groupAlert));
+
+                SoundManager.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
+
+                return;
+            }
+
+            _Logger.Warn("LiftUpErrorHandler: Could not retrieve user profile VRC.");
+        }
+
+        private void OnWorldSessionChange(WorldInstanceInfo worldInfo, bool logChanges)
+        {
+            if(worldInfo != null)
+            {
+                CurrentSession = worldInfo;
+                Task.Run(() => _ServiceRegistry.GetXSOverlay().Initialize());
+
+                bool recordImageEvent = ConfigStore.GetStoredKeyBool(CommonConst.Registry_OBS_StartRecordOnWorldJoin, false);
+                if (recordImageEvent)
+                {
+                    OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                    if (obsClient != null)
+                    {
+                        Task.Run(() => obsClient.SessionRecording(true, worldInfo));
+                    }
+                }
+
+                SendOBSLogMessage($"World Session Changed: {worldInfo.ToInstanceId()}", "green");
+
+                RemoveAllPlayers(logChanges);
+            }
+        }
+
+        private void OnSessionClose(bool logChanges)
+        {
+            bool recordImageEvent = ConfigStore.GetStoredKeyBool(CommonConst.Registry_OBS_StartRecordOnWorldJoin, false);
+            if (recordImageEvent)
+            {
+                OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                if (obsClient != null)
+                {
+                    Task.Run(() => obsClient.SessionRecording(false, CurrentSession));
+                }
+            }
+
+            RemoveAllPlayers(logChanges);
+        }
+
+        private void OnGroupModerationEvent(string displayName, string action)
+        {
+            string eventDescription = $"User has been {action}";
+            Player? player = AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Moderation, eventDescription);
+            if (player != null)
+            {
+                player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, $"{action}");
+
+                var contentDict = new Dictionary<string, string>
+                    {
+                        { "content", $"<dl>{player.ToHTML(true)}</dl>" },
+                        { "thumbnailUrl", player.ProfileImage },
+                        { "action", action },
+                        { "displayName", player.DisplayName }   
+                    };
+
+                OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+                if (obsClient != null)
+                {
+                    string html = BuildHtmlContent("BanKickWarn_Template.html", contentDict);
+                    Task.Run(() => obsClient.BanKickWarnRecording(player, html, action)).GetAwaiter().GetResult();
+                    SendOBSLogMessage($"{player.DisplayName} has been {action}", "red");
+                }
+            }
+        }
+
+        private void OnPlayerPropSpawned(string userId, string propId)
+        {
+            Player? player = GetPlayerByUserId(userId);
+            if (player != null)
+            {
+                PropsResponse? propInfo = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient().GetPropById(propId)).Result;
+                if (propInfo != null)
+                {
+                    player.AddEvent(new PlayerEvent(PlayerEvent.EventType.Print, $"Spawned Prop: {propId}/{propInfo.Name}"));
+                    OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+                }
+            }
+        }
+
+        private void RemoveAllPlayers(bool logChanges)
+        {
+            // Notify removed for each player
+            foreach (var player in playersByUserId.Values)
+            {
+                player.InstanceEndTime = DateTime.Now;
+                if (logChanges)
+                {
+                    PrintPlayerInfo(player);
+                }
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Removed, player);
+            }
+
+            // Reset Cache Collections
+            userIdByNetworkId.Clear();
+            playersByUserId.Clear();
+            userIdByDisplayName.Clear();
+            playerAvatarByName.Clear();
+            _CachedPlayerEvents.Clear();
+
+            // @TODO these need to be handled by the Quit Event in their own respective services, but for now we will clear them here to avoid stale data
+            _ServiceRegistry.GetGroupManager().ClearQueue();
+            _ServiceRegistry.GetOllamaAPIClient().ClearQueue();
+
+            // Also a global cleared notification (consumers may want to reset)
+            OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Cleared, new Player("", "", CurrentSession) { InstanceStartTime = DateTime.MinValue });
+        }
+
+        private string BuildHtmlContent(string templateFileName, Dictionary<string, string> contentDict)
+        {
+            string html = Utility.GetHTMLResource("HtmlTemplates", templateFileName);
+            foreach (var kvp in contentDict)
+            {
+                html = html.Replace($"{{{kvp.Key}}}", kvp.Value);
+            }
+
+            return html;
+        }
+
+        private void SendOBSLogMessage(string message, string color)
+        {
+            OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+            if (obsClient != null)
+                obsClient.AddMessage(message, color);
+        }
+
+        private void ClearOBSLogMessage()
+        {
+            OBSClient? obsClient = _ServiceRegistry.GetOBSClient();
+            if (obsClient != null)
+                obsClient.ClearMessages();
+        }
+
+        #endregion
+
+        #region IObserver<IVRChatEvent> Implementation
+        public void OnNext(IVRChatEvent vrChatEvent)
+        {
+            try
+            {
+                switch (vrChatEvent.VRChatEventType)
+                {
+                    case VRChatEventType.AvatarSecurityChange:
+                        AvatarSecurityReportEvent avatarSecurityReportEvent = (AvatarSecurityReportEvent)vrChatEvent;
+                        OnAvatarSecurityURI(avatarSecurityReportEvent.SecurityURI);
+                        break;
+                    case VRChatEventType.LiftupError:
+                        LiftupErrorEvent liftupErrorEvent = (LiftupErrorEvent)vrChatEvent;
+                        OnLiftUpErrorHandler(liftupErrorEvent.LogChanges);
+                        break;
+                    case VRChatEventType.PenNetworkChange:
+                        PenNetworkChangeEvent penNetworkChangeEvent = (PenNetworkChangeEvent)vrChatEvent;
+                        OnPenNetworkChange(penNetworkChangeEvent.DisplayName, penNetworkChangeEvent.PenColor, penNetworkChangeEvent.IsFrom);
+                        break;
+                    case VRChatEventType.PlayerJoined:
+                        PlayerJoinedEvent playerJoinedEvent = (PlayerJoinedEvent)vrChatEvent;
+                        OnPlayerJoined(playerJoinedEvent.UserId, playerJoinedEvent.DisplayName, playerJoinedEvent.LogOutput);
+                        break;
+                    case VRChatEventType.PlayerLeft:
+                        PlayerLeftEvent playerLeftEvent = (PlayerLeftEvent)vrChatEvent;
+                        OnPlayerLeft(playerLeftEvent.UserId, playerLeftEvent.DisplayName, playerLeftEvent.LogOutput);
+                        break;
+                    case VRChatEventType.PlayerSelected:
+                        PlayerSelectedEvent playerSelectedEvent = (PlayerSelectedEvent)vrChatEvent;
+                        SelectedUser(playerSelectedEvent.UserId);
+                        break;
+                    case VRChatEventType.PlayerDeselected:
+                        PlayerDeselectedEvent playerDeselectedEvent = (PlayerDeselectedEvent)vrChatEvent;
+                        ClearSelectedUser();
+                        break;
+                    case VRChatEventType.PlayerGroupModeration:
+                        PlayerGroupModerationEvent playerGroupModerationEvent = (PlayerGroupModerationEvent)vrChatEvent;
+                        OnGroupModerationEvent(playerGroupModerationEvent.DisplayName, playerGroupModerationEvent.ModerationType);
+                        break;
+                    case VRChatEventType.PlayerModeration:
+                        PlayerModerationEvent playerModerationEvent = (PlayerModerationEvent)vrChatEvent;
+                        OnPlayerModerationEvent(playerModerationEvent.UserId, playerModerationEvent.ModerationType);
+                        break;
+                    case VRChatEventType.PlayerNetwork:
+                        PlayerNetworkEvent playerNetworkEvent = (PlayerNetworkEvent)vrChatEvent;
+                        OnAssignPlayerNetworkId(playerNetworkEvent.DisplayName, playerNetworkEvent.NetworkId);
+                        break;
+                    case VRChatEventType.PropSpawned:
+                        PropSpawnedEvent propSpawnedEvent = (PropSpawnedEvent)vrChatEvent;
+                        OnPlayerPropSpawned(propSpawnedEvent.UserId, propSpawnedEvent.PropId);
+                        break;
+                    case VRChatEventType.VTKGroupModeration:
+                        VTKGroupModerationEvent vtkGroupModerationEvent = (VTKGroupModerationEvent)vrChatEvent;
+                        OnVoteToKickGroupMod(vtkGroupModerationEvent.DisplayName, vtkGroupModerationEvent.InitiatedByDisplayName);
+                        break;
+                    case VRChatEventType.VTKInitiated:
+                        VTKInitiatedEvent vtkInitiatedEvent = (VTKInitiatedEvent)vrChatEvent;
+                        OnVoteToKick(vtkInitiatedEvent.DisplayName, true);
+                        break;
+                    case VRChatEventType.VTKRequested:
+                        VTKRequestedEvent vtkRequestedEvent = (VTKRequestedEvent)vrChatEvent;
+                        OnVoteToKick(vtkRequestedEvent.DisplayName, false);
+                        break;
+                    case VRChatEventType.WorldChanged:
+                        WorldChangedEvent worldChangedEvent = (WorldChangedEvent)vrChatEvent;
+                        OnWorldSessionChange(worldChangedEvent.WorldInstanceInfo, worldChangedEvent.LogChanges);
+                        break;
+                    case VRChatEventType.Quit:
+                        QuitEvent quitEvent = (QuitEvent)vrChatEvent;
+                        OnSessionClose(quitEvent.LogChanges);
+                        break;
+                    // Handle other VRChat event types here if needed
+                    default:
+                        _Logger.Debug($"Received unhandled VRChat event type: {vrChatEvent.VRChatEventType}");
+                        break;
+                }
+
+            } catch (Exception ex)
+            {
+                _Logger.Error(ex, $"Error processing VRChat event of type {vrChatEvent.VRChatEventType}");
+            }
+        }
+
+        public void OnNext(IInternalEvent internalEvent)
+        {
+            switch (internalEvent.InternalType)
+            {
+                // Handle other internal event types here if needed
+                default:
+                    _Logger.Debug($"Received unhandled internal event type: {internalEvent.InternalType}");
+                    break;
+            }
+
+        }
+
+        public void OnError(Exception error)
+        {
+            // Handle any errors that occur during event observation
+            _Logger.Error(error, "An error occurred while observing VRChat events.");
+        }
+
+        public void OnCompleted()
+        {
+            // Handle the completion of the event stream
+            _Logger.Debug("The event stream has completed.");
         }
 
         #endregion
@@ -1049,9 +1194,6 @@ namespace Tailgrab.PlayerManagement
         }
 
     }
-    #endregion
-
-    #region Avatar Queue Classes
     #endregion
 
     #region Player and Event Classes

@@ -2,17 +2,19 @@
 using System.Diagnostics.CodeAnalysis;
 using Tailgrab.Clients.Ollama;
 using Tailgrab.Common;
+using Tailgrab.Events.Internal;
+using Tailgrab.Events.VRChat;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
-using static Tailgrab.Clients.VRChat.VRChatClient;
 using VRChat.API.Model;
+using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.Manager
 {
-    public class InventoryManager
+    public class InventoryManager : IObserver<IInternalEvent>, IObserver<IVRChatEvent>
     {
-        protected static readonly Logger logger = LogManager.GetCurrentClassLogger();
-        private static ServiceRegistry? serviceRegistry;
+        protected static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
+        private static ServiceRegistry? _ServiceRegistry;
 
         [SetsRequiredMembers]
 
@@ -21,14 +23,27 @@ namespace Tailgrab.Manager
             if (registry == null) {
                 throw new ArgumentNullException(nameof(registry), "ServiceRegistry parameter cannot be null.");
             }
-            serviceRegistry = registry;
+            _ServiceRegistry = registry;
         }
 
-        public async Task<InventoryItem?> AddInventorySpawn(string userId, string inventoryId)
+        public static void AddStickerEvent(string displayName, string fileURL)
         {
-            if ( serviceRegistry == null) {
-                logger.Warn("ServiceRegistry is not initialized. Cannot fetch inventory item.");
-                return null;
+            Player? player = PlayerManager.GetPlayerByDisplayName(displayName);
+            if (player != null)
+            {
+                player.LastStickerUrl = fileURL;
+                PlayerManager.AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Sticker, $"Spawned sticker: {fileURL}");
+                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+            }        
+        }
+
+        private void OnInventorySpawn(string userId, string inventoryId)
+        {
+            if (_ServiceRegistry == null)
+            {
+                _Logger.Warn("ServiceRegistry is not initialized. Cannot fetch inventory item.");
+                return;
+
             }
 
             InventoryItem? item = null;
@@ -43,31 +58,31 @@ namespace Tailgrab.Manager
                 string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
                 try
                 {
-                    item = await serviceRegistry.GetVRChatAPIClient()?.GetUserInventoryItem(userId, inventoryId)!;
+                    item = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient()?.GetUserInventoryItem(userId, inventoryId))!.Result;
                     if (item != null)
                     {
-                        logger.Debug($"{item.ToString()}");
+                        _Logger.Debug($"{item.ToString()}");
 
                         itemName = item.Name ?? item.ItemType.ToString() ?? "Unknown Item";
                         itemUrl = item.ImageUrl ?? "";
                         itemContent = item.Metadata?.ImageUrl ?? itemUrl;
                         inventoryType = item.ItemTypeLabel ?? "Unknown Type";
 
-                        logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for user {userId} / URL : {itemUrl}");
+                        _Logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for user {userId} / URL : {itemUrl}");
                     }
                 }
                 catch (Exception ex)
                 {
-                    logger.Warn($"Failed to fetch inventory item {inventoryId} / {inventoryType} for user {userId}: {ex.Message}");
+                    _Logger.Warn($"Failed to fetch inventory item {inventoryId} / {inventoryType} for user {userId}: {ex.Message}");
                 }
 
                 if (inventoryType.Contains("Emoji") || inventoryType.Contains("Sticker"))
                 {
                     string evaluatedText = string.Empty;
-                    var ollamaClient = serviceRegistry.GetOllamaAPIClient();
+                    var ollamaClient = _ServiceRegistry.GetOllamaAPIClient();
                     if (ollamaClient != null)
                     {
-                        List<string> base64Images = await serviceRegistry.GetVRChatAPIClient().DownloadContentUrls(new List<string> { itemUrl, itemContent }) ?? new List<string>();
+                        List<string> base64Images = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient().DownloadContentUrls(new List<string> { itemUrl, itemContent }))!.Result ?? new List<string>();
 
                         ImageReference processItem = new ImageReference
                         {
@@ -83,14 +98,18 @@ namespace Tailgrab.Manager
                         ollamaClient.EnqueueImageEvaluationRequest(processItem);
                     }
 
-                    PlayerManager.UserInventorySpawnPublic(itemUrl, player, inventoryType);
+                    _ServiceRegistry.GetPlayerManager().UserInventorySpawnPublic(itemUrl, player, inventoryType);
                 }
             }
-
-            return item;
         }
 
-        public void UpdatePlayerInventory(ImageReference processItem, ImageEvaluation? evaluated)
+
+        private void OnWorldChange(WorldInstanceInfo worldInstanceInfo)
+        {
+            // Clear Cached Data?
+        }
+
+        private void OnAIImageEvaluation(ImageReference processItem, ImageEvaluation? evaluated)
         {
             string evaluatedText = string.Empty;
             string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
@@ -102,7 +121,7 @@ namespace Tailgrab.Manager
                 {
                     evaluatedText = System.Text.Encoding.UTF8.GetString(evaluated.Evaluation);
                     aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText)) ?? AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.INVALID_RESPONSE);
-                    logger.Info($"Ollama classification for inventory item {processItem.InventoryId}: {aiClassification}: {evaluatedText}");
+                    _Logger.Info($"Ollama classification for inventory item {processItem.InventoryId}: {aiClassification}: {evaluatedText}");
                     if (!aiClassification.Equals("OK") && !evaluated.IsIgnored)
                     {
                         PlayerManager.AddPlayerEventByUserId(processItem.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation: Spawned Item {processItem.ItemName} ({processItem.ItemType}) was classified {aiClassification}");
@@ -118,17 +137,63 @@ namespace Tailgrab.Manager
             }
         }
 
-        public static void AddStickerEvent(string displayName, string fileURL)
+
+        #region IObserver<IVRChatEvent> Implementation
+        public void OnNext(IVRChatEvent vrChatEvent)
         {
-            Player? player = PlayerManager.GetPlayerByDisplayName(displayName);
-            if (player != null)
+            switch (vrChatEvent.VRChatEventType)
             {
-                player.LastStickerUrl = fileURL;
-                PlayerManager.AddPlayerEventByDisplayName(displayName, PlayerEvent.EventType.Sticker, $"Spawned sticker: {fileURL}");
-                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+                case VRChatEventType.EmojiSpawned:
+                    EmojiSpawnedEvent emojiSpawnedEvent = (EmojiSpawnedEvent)vrChatEvent;
+                    Task.Run(() => OnInventorySpawn(emojiSpawnedEvent.UserId, emojiSpawnedEvent.InventoryId));
+                    break;
+                case VRChatEventType.StickerSpawned:
+                    StickerSpawnedEvent stickerSpawnedEvent = (StickerSpawnedEvent)vrChatEvent;
+                    Task.Run(() => OnInventorySpawn(stickerSpawnedEvent.UserId, stickerSpawnedEvent.InventoryId));
+                    break;
+                case VRChatEventType.WorldChanged:
+                    WorldChangedEvent worldChangedEvent = (WorldChangedEvent)vrChatEvent;
+                    OnWorldChange(worldChangedEvent.WorldInstanceInfo);
+                    break;
+                // Handle other VRChat event types here if needed
+                default:
+                    break;
             }
         }
 
+        public void OnNext(IInternalEvent internalEvent)
+        {
+            switch (internalEvent.InternalType)
+            {
+                case InternalEventType.EmojiAIEvaluation:
+                    EmojiAIEvaluationEvent emojiEvaluationEvent = (EmojiAIEvaluationEvent)internalEvent;
+                    OnAIImageEvaluation(emojiEvaluationEvent.ImageReference, emojiEvaluationEvent.EvaluationResult);
+                    break;
+                case InternalEventType.StickerAIEvaluation:
+                    StickerAIEvaluationEvent stickerEvaluationEvent = (StickerAIEvaluationEvent)internalEvent;
+                    OnAIImageEvaluation(stickerEvaluationEvent.ImageReference, stickerEvaluationEvent.EvaluationResult);
+                    break;
+                // Handle other internal event types here if needed
+                default:
+                    _Logger.Debug($"Received unhandled internal event type: {internalEvent.InternalType}");
+                    break;
+            }
+
+        }
+
+        public void OnError(Exception error)
+        {
+            // Handle any errors that occur during event observation
+            _Logger.Error(error, "An error occurred while observing VRChat events.");
+        }
+
+        public void OnCompleted()
+        {
+            // Handle the completion of the event stream
+            _Logger.Debug("The event stream has completed.");
+        }
+
+        #endregion
 
     }
 }

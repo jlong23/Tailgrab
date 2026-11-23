@@ -1,8 +1,9 @@
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
-using Tailgrab.PlayerManagement;
 using Tailgrab.Common;
+using Tailgrab.Events.VRChat;
+using Tailgrab.PlayerManagement;
 
 namespace Tailgrab.LineHandler;
 
@@ -27,7 +28,7 @@ public class PenNetworkHandler : AbstractLineHandler
         using (FileStream fs = new FileStream(penNetworkFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
         {
-            Console.WriteLine($"Loading Pen Network ID mappings...");
+            logger.Info($"Loading Pen Network ID mappings...");
             while (true && sr != null)
             {
                 string? line = sr.ReadLine();
@@ -59,22 +60,21 @@ public class PenNetworkHandler : AbstractLineHandler
             {
                 string fromPlayerName = "Unknown";
                 string toPlayerName = "Unknown";
-                if (PlayerManager.GetPlayerByNetworkId(fromUserId) is Player fromPlayer)
+                if (_serviceRegistry.GetPlayerManager().GetPlayerByNetworkId(fromUserId) is Player fromPlayer)
                 {
                     fromPlayerName = fromPlayer.DisplayName;
-                    PlayerManager.AddPenEventByDisplayName(fromPlayerName, $"-Pen '{penColor}'.");
-                    PlayerManager.AddPlayerEventByDisplayName(fromPlayerName, PlayerEvent.EventType.PenActivity, $"Lost ownership of pen '{penColor}'.");
+                    _serviceRegistry.Notify(new PenNetworkChangeEvent(fromPlayerName, penColor, true));
+                    TextToLog(LogLevel.Info, $"Pen '{penColor}' Ownership Change : From {fromPlayerName}", true, COLOR_PREFIX);
                 }
-                if (PlayerManager.GetPlayerByNetworkId(toUserId) is Player toPlayer)
+
+                if (_serviceRegistry.GetPlayerManager().GetPlayerByNetworkId(toUserId) is Player toPlayer)
                 {
                     toPlayerName = toPlayer.DisplayName;
-                    PlayerManager.AddPenEventByDisplayName(toPlayerName, $"+Pen '{penColor}'.");
-                    PlayerManager.AddPlayerEventByDisplayName(toPlayerName, PlayerEvent.EventType.PenActivity, $"Took ownership of pen '{penColor}'.");
+                    _serviceRegistry.Notify(new PenNetworkChangeEvent(toPlayerName, penColor, false));
+                    TextToLog(LogLevel.Info, $"Pen '{penColor}' Ownership Change : to {toPlayerName}", true, COLOR_PREFIX);
                 }
-                if (LogOutput)
-                {
-                    logger.Info($"Pen '{penColor}' Ownership Change : {fromPlayerName} to {toPlayerName}");
-                }
+
+                TextToLog(LogLevel.Info, $"Pen '{penColor}' Ownership Change : {fromPlayerName} to {toPlayerName}", true, COLOR_PREFIX);
             }
 
             Dictionary<string, string> actionData = new Dictionary<string, string>

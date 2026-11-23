@@ -56,7 +56,8 @@ namespace Tailgrab.LineHandler
         public bool LogOutput { get; set; } = true;
         public AnsiColor LogOutputColor { get; set; } = AnsiColor.White; // Default to white
         public string COLOR_PREFIX => LogOutputColor.GetAnsiEscape();
-        public static readonly AnsiColor COLOR_RESET = AnsiColor.Reset;
+        public static readonly AnsiColor LogOutputColor_RESET = AnsiColor.Reset;
+        public string COLOR_RESET => LogOutputColor_RESET.GetAnsiEscape();
         public static Logger logger = LogManager.GetCurrentClassLogger();
 
 
@@ -96,6 +97,48 @@ namespace Tailgrab.LineHandler
         {
             LogOutputColor = color;
         }
+
+        public void TextToLog(LogLevel level, string text, bool ansi, string ansiPrefix )
+        {
+            if (LogOutput)
+            {
+                if( string.IsNullOrEmpty(text))
+                {
+                    return;
+                }
+
+                if(string.IsNullOrEmpty(ansiPrefix))
+                {
+                    ansiPrefix = COLOR_PREFIX;
+                }
+
+                string formatedText = $"{(ansi ? ansiPrefix : string.Empty)}{text}{(ansi ? COLOR_RESET : string.Empty)}";
+
+                switch (level)
+                {
+                    case LogLevel.Info:
+                        logger.Info(formatedText);
+                        break;
+                    case LogLevel.Warn:
+                        logger.Warn(formatedText);
+                        break;
+                    case LogLevel.Error:
+                        logger.Error(formatedText);
+                        break;
+                    case LogLevel.Debug:
+                        logger.Debug(formatedText);
+                        break;
+                }
+            }
+        }
+    }
+
+    public enum LogLevel
+    {
+        Info,
+        Warn,
+        Error,
+        Debug
     }
 
 }

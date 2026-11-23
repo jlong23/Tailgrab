@@ -17,7 +17,7 @@ namespace Tailgrab.MCP;
 /// MCP Server that exposes tools via HTTP transport on port 7575 using ASP.NET Core Kestrel.
 /// Accessible from the local network.
 /// </summary>
-public class McpServer : IToolExecutor
+public class McpServer : IToolExecutor, IMcpServerHandler
 {
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private ServiceRegistry? _serviceRegistry;
@@ -37,6 +37,19 @@ public class McpServer : IToolExecutor
         set
         {
             ConfigStore.PutStoredKeyBool(CommonConst.Registry_AI_MCP_Server_Enabled, value);
+        }
+    }
+
+    public bool EnableHttpTransport
+    {
+        get
+        {
+            return ConfigStore.GetStoredKeyBool(CommonConst.Registry_AI_MCP_Http_Enabled, true);
+        }
+
+        set
+        {
+            ConfigStore.PutStoredKeyBool(CommonConst.Registry_AI_MCP_Http_Enabled, value);
         }
     }
 
@@ -71,18 +84,16 @@ public class McpServer : IToolExecutor
     }
 
     /// <summary>
-    /// Starts the MCP server and begins listening for HTTP requests.
+    /// Starts the MCP server with configured transports (HTTP, Stdio, or both).
     /// </summary>
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
-        if( EnableMCPServer )
-        {
-            return Task.Run(async () => await RunAsync(cancellationToken), cancellationToken);
-        }
-        else
+        if (!EnableMCPServer)
         {
             return Task.Delay(1000);
         }
+
+        return Task.Run(async () => await RunAsync(cancellationToken), cancellationToken);
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -91,6 +102,57 @@ public class McpServer : IToolExecutor
         {
             _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
+            var tasks = new List<Task>();
+
+            // Start HTTP transport if enabled
+            if (EnableHttpTransport)
+            {
+                tasks.Add(RunHttpServerAsync(_cancellationTokenSource.Token));
+            }
+            else
+            {
+                Logger.Info("HTTP MCP transport disabled");
+            }
+
+            // Start Stdio transport if enabled
+            if (new StdioMcpServer(this).EnableStdioMCP)
+            {
+                var stdioServer = new StdioMcpServer(this);
+                tasks.Add(stdioServer.StartAsync(_cancellationTokenSource.Token));
+            }
+
+            if (tasks.Count == 0)
+            {
+                Logger.Warn("No MCP transports enabled (HTTP and Stdio both disabled)");
+                return;
+            }
+
+            IsRunning = true;
+            await Task.WhenAny(tasks);
+        }
+        catch (OperationCanceledException)
+        {
+            Logger.Info("MCP Server shutdown requested");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "MCP Server error");
+        }
+        finally
+        {
+            IsRunning = false;
+            if (_webApplication != null)
+            {
+                await _webApplication.DisposeAsync();
+            }
+            _cancellationTokenSource?.Dispose();
+        }
+    }
+
+    private async Task RunHttpServerAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
             var builder = WebApplication.CreateBuilder();
 
             builder.WebHost.ConfigureKestrel(options =>
@@ -110,10 +172,12 @@ public class McpServer : IToolExecutor
             _webApplication.MapPost("/rpc", HandleJsonRpcAsync);
             _webApplication.MapGet("/", HandleStatusAsync);
             _webApplication.MapGet("/tools", HandleToolsListAsync);
+            _webApplication.MapGet("/openapi.json", HandleOpenAIConfigAsync);
 
-            Logger.Info($"Starting MCP Server on port {Port}...");
-            IsRunning = true;
-            Logger.Info($"MCP Server started on port {Port}, accessible from local network");
+            // Add dynamic REST endpoints for each tool (OpenAPI compatibility)
+            MapToolEndpoints(_webApplication);
+
+            Logger.Info($"Starting MCP HTTP Server on port {Port}...");
             Logger.Info($"Access via: http://<your-machine-ip>:{Port}/");
 
             using (_cancellationTokenSource)
@@ -123,20 +187,11 @@ public class McpServer : IToolExecutor
         }
         catch (OperationCanceledException)
         {
-            Logger.Info("MCP Server shutdown requested");
+            Logger.Info("MCP HTTP Server shutdown requested");
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "MCP Server error");
-        }
-        finally
-        {
-            IsRunning = false;
-            if (_webApplication != null)
-            {
-                await _webApplication.DisposeAsync();
-            }
-            _cancellationTokenSource?.Dispose();
+            Logger.Error(ex, "MCP HTTP Server error");
         }
     }
 
@@ -160,6 +215,292 @@ public class McpServer : IToolExecutor
             context.Response.StatusCode = 500;
             await context.Response.WriteAsJsonAsync(new { error = ex.Message });
         }
+    }
+
+    private async Task HandleOpenAIConfigAsync(HttpContext context)
+    {
+        try
+        {
+            var tools = GetAvailableToolsList();
+            var (protocolVersion, serverName, serverVersion) = ((IMcpServerHandler)this).GetServerInfo();
+
+            // Build OpenAPI spec using JsonDocument for dynamic paths/schemas
+            var openApiObj = new Dictionary<string, object>
+            {
+                ["openapi"] = "3.0.0",
+                ["info"] = new Dictionary<string, object>
+                {
+                    ["title"] = serverName,
+                    ["version"] = serverVersion,
+                    ["description"] = "MCP Server providing tool execution capabilities"
+                },
+                ["servers"] = new[]
+                {
+                    new Dictionary<string, object>
+                    {
+                        ["url"] = $"http://localhost:{Port}",
+                        ["description"] = "Local MCP Server"
+                    }
+                }
+            };
+
+            // Build paths
+            var paths = new Dictionary<string, object>();
+
+            paths["/tools/call"] = new Dictionary<string, object>
+            {
+                ["post"] = new Dictionary<string, object>
+                {
+                    ["summary"] = "Execute a tool",
+                    ["operationId"] = "callTool",
+                    ["requestBody"] = new Dictionary<string, object>
+                    {
+                        ["required"] = true,
+                        ["content"] = new Dictionary<string, object>
+                        {
+                            ["application/json"] = new Dictionary<string, object>
+                            {
+                                ["schema"] = new Dictionary<string, object>
+                                {
+                                    ["type"] = "object",
+                                    ["properties"] = new Dictionary<string, object>
+                                    {
+                                        ["name"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Tool name" },
+                                        ["arguments"] = new Dictionary<string, object> { ["type"] = "object", ["description"] = "Tool arguments" }
+                                    },
+                                    ["required"] = new[] { "name" }
+                                }
+                            }
+                        }
+                    },
+                    ["responses"] = new Dictionary<string, object>
+                    {
+                        ["200"] = new Dictionary<string, object>
+                        {
+                            ["description"] = "Tool executed successfully",
+                            ["content"] = new Dictionary<string, object>
+                            {
+                                ["application/json"] = new Dictionary<string, object>
+                                {
+                                    ["schema"] = new Dictionary<string, object> { ["type"] = "object" }
+                                }
+                            }
+                        },
+                        ["500"] = new Dictionary<string, object>
+                        {
+                            ["description"] = "Server error"
+                        }
+                    }
+                }
+            };
+
+            paths["/tools"] = new Dictionary<string, object>
+            {
+                ["get"] = new Dictionary<string, object>
+                {
+                    ["summary"] = "List available tools",
+                    ["operationId"] = "listTools",
+                    ["responses"] = new Dictionary<string, object>
+                    {
+                        ["200"] = new Dictionary<string, object>
+                        {
+                            ["description"] = "List of available tools",
+                            ["content"] = new Dictionary<string, object>
+                            {
+                                ["application/json"] = new Dictionary<string, object>
+                                {
+                                    ["schema"] = new Dictionary<string, object>
+                                    {
+                                        ["type"] = "object",
+                                        ["properties"] = new Dictionary<string, object>
+                                        {
+                                            ["tools"] = new Dictionary<string, object>
+                                            {
+                                                ["type"] = "array",
+                                                ["items"] = new Dictionary<string, object>
+                                                {
+                                                    ["type"] = "object",
+                                                    ["properties"] = new Dictionary<string, object>
+                                                    {
+                                                        ["name"] = new Dictionary<string, object> { ["type"] = "string" },
+                                                        ["description"] = new Dictionary<string, object> { ["type"] = "string" },
+                                                        ["inputSchema"] = new Dictionary<string, object> { ["type"] = "object" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            openApiObj["paths"] = paths;
+
+            // Add individual tool endpoints to paths (for OpenAPI clients)
+            var individualToolsPath = new Dictionary<string, object>();
+            foreach (var tool in tools)
+            {
+                var toolPath = $"/{tool.Name}";
+                var toolSchemaKey = tool.Name.Replace("/", "_").Replace("-", "_");
+
+                individualToolsPath[toolPath] = new Dictionary<string, object>
+                {
+                    ["get"] = new Dictionary<string, object>
+                    {
+                        ["summary"] = $"Execute {tool.Name} tool",
+                        ["description"] = tool.Description,
+                        ["operationId"] = tool.Name,
+                        ["parameters"] = BuildParametersFromSchema(tool.InputSchema),
+                        ["responses"] = new Dictionary<string, object>
+                        {
+                            ["200"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Tool executed successfully",
+                                ["content"] = new Dictionary<string, object>
+                                {
+                                    ["application/json"] = new Dictionary<string, object>
+                                    {
+                                        ["schema"] = new Dictionary<string, object> { ["type"] = "object" }
+                                    }
+                                }
+                            },
+                            ["400"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Invalid request"
+                            },
+                            ["500"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Server error"
+                            }
+                        }
+                    },
+                    ["post"] = new Dictionary<string, object>
+                    {
+                        ["summary"] = $"Execute {tool.Name} tool",
+                        ["description"] = tool.Description,
+                        ["operationId"] = $"{tool.Name}_post",
+                        ["requestBody"] = new Dictionary<string, object>
+                        {
+                            ["required"] = false,
+                            ["content"] = new Dictionary<string, object>
+                            {
+                                ["application/json"] = new Dictionary<string, object>
+                                {
+                                    ["schema"] = tool.InputSchema
+                                }
+                            }
+                        },
+                        ["responses"] = new Dictionary<string, object>
+                        {
+                            ["200"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Tool executed successfully",
+                                ["content"] = new Dictionary<string, object>
+                                {
+                                    ["application/json"] = new Dictionary<string, object>
+                                    {
+                                        ["schema"] = new Dictionary<string, object> { ["type"] = "object" }
+                                    }
+                                }
+                            },
+                            ["400"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Invalid request"
+                            },
+                            ["500"] = new Dictionary<string, object>
+                            {
+                                ["description"] = "Server error"
+                            }
+                        }
+                    }
+                };
+            }
+
+            // Merge individual tool paths into main paths
+            foreach (var toolPath in individualToolsPath)
+            {
+                paths[toolPath.Key] = toolPath.Value;
+            }
+
+            openApiObj["paths"] = paths;
+
+            // Build components/schemas
+            var schemas = new Dictionary<string, object>
+            {
+                ["Error"] = new Dictionary<string, object>
+                {
+                    ["type"] = "object",
+                    ["properties"] = new Dictionary<string, object>
+                    {
+                        ["code"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["message"] = new Dictionary<string, object> { ["type"] = "string" }
+                    },
+                    ["required"] = new[] { "code", "message" }
+                }
+            };
+
+            // Add tool-specific schemas
+            foreach (var tool in tools)
+            {
+                var schemaKey = tool.Name.Replace("/", "_").Replace("-", "_");
+                schemas[schemaKey] = tool.InputSchema;
+            }
+
+            openApiObj["components"] = new Dictionary<string, object>
+            {
+                ["schemas"] = schemas
+            };
+
+            // Add MCP-specific extension
+            openApiObj["x-mcp"] = new Dictionary<string, object>
+            {
+                ["protocolVersion"] = protocolVersion,
+                ["capabilities"] = new Dictionary<string, object>
+                {
+                    ["tools"] = new Dictionary<string, object> { ["listChanged"] = false }
+                },
+                ["tools"] = tools
+            };
+
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(openApiObj);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Error generating OpenAI config");
+            context.Response.StatusCode = 500;
+            await context.Response.WriteAsJsonAsync(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Converts a tool's input schema into OpenAPI parameters for GET requests.
+    /// </summary>
+    private List<object> BuildParametersFromSchema(object inputSchema)
+    {
+        var parameters = new List<object>();
+
+        if (inputSchema is Dictionary<string, object> schemaDic)
+        {
+            if (schemaDic.TryGetValue("properties", out var propsObj) && propsObj is Dictionary<string, object> props)
+            {
+                foreach (var prop in props)
+                {
+                    parameters.Add(new Dictionary<string, object>
+                    {
+                        ["name"] = prop.Key,
+                        ["in"] = "query",
+                        ["required"] = false,
+                        ["schema"] = new Dictionary<string, object> { ["type"] = "string" }
+                    });
+                }
+            }
+        }
+
+        return parameters;
     }
 
     private async Task HandleJsonRpcAsync(HttpContext context)
@@ -397,6 +738,23 @@ public class McpServer : IToolExecutor
         return ExecuteToolByNameAsync(toolName, arguments);
     }
 
+    // Explicit interface implementation for IMcpServerHandler
+    List<McpToolDefinition> IMcpServerHandler.GetAvailableTools()
+    {
+        return GetAvailableToolsList();
+    }
+
+    async Task<Tools.McpToolResult> IMcpServerHandler.ExecuteToolAsync(string toolName, Dictionary<string, object> arguments, CancellationToken cancellationToken)
+    {
+        return await ExecuteToolByNameAsync(toolName, arguments);
+    }
+
+    (string, string, string) IMcpServerHandler.GetServerInfo()
+    {
+        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
+        return ("2024-11-05", "Tailgrab", version);
+    }
+
     private List<McpToolDefinition> GetAvailableToolsList()
     {
         DiscoverTools();
@@ -495,6 +853,106 @@ public class McpServer : IToolExecutor
 
         string json = JsonSerializer.Serialize(response, options);
         await context.Response.WriteAsync(json);
+    }
+
+    /// <summary>
+    /// Maps dynamic REST endpoints for each tool to support OpenAPI clients like open-webui.
+    /// Each tool gets a GET endpoint at /{toolName} that internally calls the tools/call JSON-RPC method.
+    /// </summary>
+    private void MapToolEndpoints(WebApplication webApplication)
+    {
+        try
+        {
+            var tools = GetAvailableToolsList();
+
+            foreach (var tool in tools)
+            {
+                var toolName = tool.Name;
+                var endpoint = $"/{toolName}";
+
+                // Map GET endpoint for each tool
+                webApplication.MapGet(endpoint, async (HttpContext context) =>
+                {
+                    try
+                    {
+                        // Extract arguments from query string if present
+                        var arguments = new Dictionary<string, object>();
+                        foreach (var param in context.Request.Query)
+                        {
+                            // Skip reserved parameters
+                            if (param.Key.Equals("format", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            arguments[param.Key] = param.Value.ToString();
+                        }
+
+                        var result = await ExecuteToolByNameAsync(toolName, arguments);
+
+                        if (!result.Success)
+                        {
+                            context.Response.StatusCode = 400;
+                            await context.Response.WriteAsJsonAsync(new { error = result.Error ?? "Tool execution failed" });
+                            return;
+                        }
+
+                        context.Response.ContentType = "application/json";
+                        await context.Response.WriteAsJsonAsync(new { success = true, data = result.Data });
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, $"Error executing tool {toolName} via REST endpoint");
+                        context.Response.StatusCode = 500;
+                        await context.Response.WriteAsJsonAsync(new { error = ex.Message });
+                    }
+                });
+
+                // Map POST endpoint for each tool (for clients that prefer POST)
+                webApplication.MapPost(endpoint, async (HttpContext context) =>
+                {
+                    try
+                    {
+                        Dictionary<string, object>? arguments = null;
+
+                        if (context.Request.ContentType?.Contains("application/json") == true)
+                        {
+                            using var reader = new StreamReader(context.Request.Body);
+                            var json = await reader.ReadToEndAsync();
+                            if (!string.IsNullOrWhiteSpace(json))
+                            {
+                                var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                                arguments = JsonSerializer.Deserialize<Dictionary<string, object>>(json, options);
+                            }
+                        }
+
+                        var result = await ExecuteToolByNameAsync(toolName, arguments ?? new());
+
+                        if (!result.Success)
+                        {
+                            context.Response.StatusCode = 400;
+                            await context.Response.WriteAsJsonAsync(new { error = result.Error ?? "Tool execution failed" });
+                            return;
+                        }
+
+                        context.Response.ContentType = "application/json";
+                        await context.Response.WriteAsJsonAsync(new { success = true, data = result.Data });
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, $"Error executing tool {toolName} via REST endpoint");
+                        context.Response.StatusCode = 500;
+                        await context.Response.WriteAsJsonAsync(new { error = ex.Message });
+                    }
+                });
+
+                Logger.Debug($"Mapped REST endpoints: GET/POST /{toolName}");
+            }
+
+            Logger.Info($"Mapped REST endpoints for {tools.Count} tools");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "Error mapping tool endpoints");
+        }
     }
 
     /// <summary>

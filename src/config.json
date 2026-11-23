@@ -1,184 +1,243 @@
 {
-  "lineHandlers": [
+  "LineHandlers": [
     {
-      "handlerTypeValue": "AvatarChange",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WSwitching\\W([\\S\\W]+)\\Wto\\Wavatar\\W([\\S\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
+      "HandlerTypeValue": "AvatarChange",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WSwitching\\W([\\S\\W]\u002B)\\Wto\\Wavatar\\W([\\S\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
     },
     {
-      "handlerTypeValue": "AvatarUnpack",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[AssetBundleDownloadManager\\]\\W\\[\\d+\\] Unpacking Avatar \\(([\\S\\W]+) by ([\\S\\W]+)\\)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
+      "HandlerTypeValue": "AvatarUnpack",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[AssetBundleDownloadManager\\]\\W\\[\\d\u002B\\] Unpacking Avatar \\(([\\S\\W]\u002B) by ([\\S\\W]\u002B)\\)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
     },
     {
-      "handlerTypeValue": "Emoji",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[API\\]\\W\\[\\d+\\]\\WSending\\WGet\\Wrequest\\Wto\\Whttps://api.vrchat.cloud/api/1/user/(usr_[\\d\\w\\W]+)/inventory/(inv_[\\d\\w\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "OnPlayerJoin",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WOnPlayer([\\d\\w]+)\\W([\\d\\w\\W]+)\\W\\((usr_[\\d\\w\\W]+)\\)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "OnPlayerNetwork",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[AP\\]\\WPlayer\\W\\W([\\d\\w\\W]+)\\W joined with ID ([\\d]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "PlayerModeration",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[API\\]\\WRequesting Post auth\\/user\\/playermoderations (\\{\\{\\\"type\\\":\\\"([^\\\"]+)\\\",\\s*\\\"moderated\\\":\\\"([^\\\"]+)\\\"[^}]*\\}\\}) retryCount\\:",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "PenNetwork",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[NetworkProcessing\\] Received ownership transfer of ([\\d]+) from ([\\d]+) to ([\\d]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "Print",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[API\\]\\WRequesting\\WGet\\Wprints/(prnt_[\\d\\w\\W]+)\\W\\{\\{\\}\\}",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "Sticker",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[StickersManager\\]\\WUser\\W(usr_[\\d\\w\\W]+)\\W\\(([\\d\\w\\W]+)\\)\\Wspawned\\Wsticker\\W([\\d\\w\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "VTK",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\] A vote kick has been initiated against ([\\S\\W]+), do you agree\\?",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": [
+      "HandlerTypeValue": "Emoji",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[API\\]\\W\\[\\d\u002B\\]\\WSending\\WGet\\Wrequest\\Wto\\Whttps://api.vrchat.cloud/api/1/user/(usr_[\\d\\w\\W]\u002B)/inventory/(inv_[\\d\\w\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": [
         {
-          "actionTypeValue": "PlaySoundAction",
-          "soundFile": "retard"
+          "actionTypeValue": "TTSAction",
+          "Text": "User {userName} has spawned a {itemTypeLabel} named {itemName}.",
+          "Volume": 100,
+          "Rate": 0,
+          "ActionTypeValue": "TTSAction"
         },
         {
-          "actionTypeValue": "KeyPressAction",
-          "WindowTitle": "obs64",
-          "keys": "{F8}"
+          "actionTypeValue": "OSCAction",
+          "ParameterName": "/chatbox/input",
+          "OscValueType": "s",
+          "Value": "User {userName} has spawned a {itemTypeLabel} named {itemName}.",
+          "ActionTypeValue": "OSCAction"
         }
       ]
     },
     {
-      "handlerTypeValue": "VTKRequested",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\] A vote to kick ([\\S\\W]+) has been requested",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": [
+      "HandlerTypeValue": "OnPlayerJoin",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WOnPlayer([\\d\\w]\u002B)\\W([\\d\\w\\W]\u002B)\\W\\((usr_[\\d\\w\\W]\u002B)\\)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "OnPlayerNetwork",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[AP\\]\\WPlayer\\W\\W([\\d\\w\\W]\u002B)\\W joined with ID ([\\d]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "PenNetwork",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[NetworkProcessing\\] Received ownership transfer of ([\\d]\u002B) from ([\\d]\u002B) to ([\\d]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "Print",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[API\\]\\WRequesting\\WGet\\Wprints/(prnt_[\\d\\w\\W]\u002B)\\W\\{\\{\\}\\}",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "Sticker",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[StickersManager\\]\\WUser\\W(usr_[\\d\\w\\W]\u002B)\\W\\(([\\d\\w\\W]\u002B)\\)\\Wspawned\\Wsticker\\W([\\d\\w\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "VTK",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\] A vote kick has been initiated against ([\\S\\W]\u002B), do you agree",
+      "LogOutput": true,
+      "LogOutputColor": "BrightRed",
+      "Actions": [
         {
           "actionTypeValue": "PlaySoundAction",
-          "soundFile": "retard"
+          "SoundFile": "retard",
+          "ActionTypeValue": "PlaySoundAction"
         },
         {
-          "actionTypeValue": "KeyPressAction",
-          "WindowTitle": "obs64",
-          "keys": "{F8}"
-        }
-      ]
-    },
-    {
-      "handlerTypeValue": "VTKGroupMod",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\] A vote kick has been initiated against ([\\S\\W]+) by ([\\S\\W]+), do you agree\\?",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": [
-        {
-          "actionTypeValue": "PlaySoundAction",
-          "soundFile": "retard"
+          "actionTypeValue": "TTSAction",
+          "Text": "Vote to Kick initiated against {userName} with Trust {trustLevel} who\u0027s been in the instance for {elapsedMinutes}.",
+          "Volume": 100,
+          "Rate": 0,
+          "ActionTypeValue": "TTSAction"
         },
         {
-          "actionTypeValue": "KeyPressAction",
-          "WindowTitle": "obs64",
-          "keys": "{F8}"
+          "actionTypeValue": "OSCAction",
+          "ParameterName": "/chatbox/input",
+          "OscValueType": "s",
+          "Value": "Vote to Kick initiated against {userName}; {trustLevel}; {elapsedMinutes} min elapsed.",
+          "ActionTypeValue": "OSCAction"
         }
       ]
     },
     {
-      "handlerTypeValue": "UserSelected",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Warning[\\W]{4})-\\W\\WVP QuickMenuSelectedUser AboutToNavigate\\(\\) QuickMenuSelectedUser\\?id=([\\S\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
-    },
-    {
-      "handlerTypeValue": "WarnKick",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\]\\W([\\S\\W]+)\\Whas\\Wbeen\\W(warned|kicked)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": [
+      "HandlerTypeValue": "WarnKick",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[ModerationManager\\]\\W([\\S\\W]\u002B)\\Whas\\Wbeen\\W(warned|kicked)",
+      "LogOutput": true,
+      "LogOutputColor": "BrightRed",
+      "Actions": [
         {
           "actionTypeValue": "KeyPressAction",
           "WindowTitle": "obs64",
-          "keys": "{F8}"
+          "Keys": "{F8}",
+          "ActionTypeValue": "KeyPressAction"
         }
       ]
     },
     {
-      "handlerTypeValue": "WorldChange",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WJoining\\W(wrld_[0-9a-f\\-]+)\\:([\\S\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
+      "HandlerTypeValue": "UserSelected",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Warning[\\W]{4})-\\W\\WVP QuickMenuSelectedUser AboutToNavigate\\(\\) QuickMenuSelectedUser\\?id=([\\S\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
     },
     {
-      "handlerTypeValue": "Quit",
-      "enabled": true,
-      "patternTypeValue": "Default",
-      "pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\WVRCApplication: HandleApplicationQuit at ([\\d\\W]+)",
-      "logOutput": true,
-      "logOutputColor": "Default",
-      "actions": []
+      "HandlerTypeValue": "WorldChange",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\W\\[Behaviour\\]\\WJoining\\W(wrld_[0-9a-f\\-]\u002B)\\:([\\S\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "Quit",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "Pattern": "([\\d]{4}.[\\d]{2}.[\\d]{2}\\W[\\d]{2}:[\\d]{2}:[\\d]{2})\\W(Log[\\W]{8}|Debug[\\W]{6})-\\W\\WVRCApplication: HandleApplicationQuit at ([\\d\\W]\u002B)",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "Logging",
+      "Enabled": false,
+      "PatternTypeValue": "Default",
+      "LogOutput": false,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "VTKRequested",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "BrightRed",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "VTKGroupMod",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "BrightRed",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "LiftUpError",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "BrightMagenta",
+      "Actions": [
+        {
+          "actionTypeValue": "OSCAction",
+          "ParameterName": "/chatbox/input",
+          "OscValueType": "s",
+          "Value": "LIFTUP Detection for {userName}",
+          "ActionTypeValue": "OSCAction"
+        }
+      ]
+    },
+    {
+      "HandlerTypeValue": "PlayerModeration",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "LocalAvatarChange",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "LocalAvatarSecurity",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "UserDeselected",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
+    },
+    {
+      "HandlerTypeValue": "PropSpawned",
+      "Enabled": true,
+      "PatternTypeValue": "Default",
+      "LogOutput": true,
+      "LogOutputColor": "Default",
+      "Actions": []
     }
   ]
 }

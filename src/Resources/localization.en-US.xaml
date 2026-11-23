@@ -8,6 +8,7 @@
     <sys:String x:Key="UI.Tab.ActivePlayers.Tab">Active Players</sys:String>
     <sys:String x:Key="UI.Tab.ActivePlayers.Filter.Apply">Apply Filter</sys:String>
     <sys:String x:Key="UI.Tab.ActivePlayers.Filter.Clear">Clear Filter</sys:String>
+    <sys:String x:Key="UI.Tab.ActivePlayers.action.BanAvatars">Ban Selected Avatar</sys:String>
     <sys:String x:Key="UI.Tab.ActivePlayers.Context.Filter">Filter</sys:String>
     <sys:String x:Key="UI.Tab.ActivePlayers.Context.FilterBySelectedDisplayName">Filter by selected DisplayName</sys:String>
     <sys:String x:Key="UI.Tab.ActivePlayers.Context.ViewGroups">View Groups</sys:String>
@@ -262,6 +263,8 @@
     <!-- AI Config Tab Panel -->
     <sys:String x:Key="UI.Tab.AIConfig.Tab">AI Config</sys:String>
     <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.Title">Ollama Cloud Credentials</sys:String>
+    <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.Enable.tooltip">When enabled, profiles and images will be classified by the Ollama LLM and prompts you configured.</sys:String>
+    <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.Enable">Enable AI evaluation of profiles &amp; images:</sys:String>
     <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint">Ollama Endpoint:</sys:String>
     <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint.tooltip">The URL endpoint for your Ollama Cloud or Local instance. https://ollama.com or http://localhost:11434</sys:String>
     <sys:String x:Key="UI.Tab.AIConfig.Group.OllamaCredentials.OllamaAPIKey">Ollama API Key:</sys:String>
@@ -290,6 +293,7 @@
     <sys:String x:Key="UI.Tab.Alerts.Group.Warn">Warn:</sys:String>
     <sys:String x:Key="UI.Tab.Alerts.Group.Nuisance">Nuisance:</sys:String>
     <sys:String x:Key="UI.Tab.Alerts.Group.Crasher">Crasher:</sys:String>
+    <sys:String x:Key="UI.Tab.Alerts.Group.Staff">Staff:</sys:String>
     <sys:String x:Key="UI.Tab.Alerts.Group.AvatarAlert">Avatar Alert:</sys:String>
     <sys:String x:Key="UI.Tab.Alerts.Group.GroupAlert">Group Alert:</sys:String>
     <sys:String x:Key="UI.Tab.Alerts.Group.ProfileAlert">Profile Alert:</sys:String>
@@ -309,6 +313,7 @@
     <sys:String x:Key="UI.Tab.Colors.Group.Class02">Class 2:</sys:String>
     <sys:String x:Key="UI.Tab.Colors.Group.Class03">Class 3:</sys:String>
     <sys:String x:Key="UI.Tab.Colors.Group.Class04">Class 4:</sys:String>
+    <sys:String x:Key="UI.Tab.Colors.Group.Staff">Staff:</sys:String>
 
 
     <!-- Color Classes Tab Panel -->

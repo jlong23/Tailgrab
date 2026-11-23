@@ -1,4 +1,5 @@
 using Tailgrab.Common;
+using VRChat.API.Model;
 
 namespace Tailgrab.LineHandler;
 
@@ -12,10 +13,8 @@ public class LoggingLineHandler : AbstractLineHandler
     {
         if (regex.IsMatch(line))
         {
-            if (LogOutput)
-            {
-                logger.Info($"{COLOR_PREFIX}{line}{COLOR_RESET.GetAnsiEscape()}");
-            }
+            TextToLog(LogLevel.Info, line, true, COLOR_PREFIX);
+
             return true;
         }
         return false;

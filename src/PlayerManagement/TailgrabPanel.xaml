@@ -273,6 +273,8 @@ Title="Tailgrab Player Panel"
                             <TextBox Name="ActiveFilterBox" Width="300" Margin="0,0,8,0" />
                             <Button Content="{DynamicResource UI.Tab.ActivePlayers.Filter.Apply}" Click="ActiveApplyFilter_Click" Margin="0,0,6,0"/>
                             <Button Content="{DynamicResource UI.Tab.ActivePlayers.Filter.Clear}" Click="ActiveClearFilter_Click"/>
+
+                            <Button Content="{DynamicResource UI.Tab.ActivePlayers.action.BanAvatars}" Click="ActiveBanAvatars_Click" Background="Red" Foreground="White" FontWeight="Bold" Margin="12,0,12,0" />
                         </StackPanel>
 
                         <ListView Name="ActiveListView" ItemsSource="{Binding ActiveView}" SelectedItem="{Binding SelectedActive, Mode=TwoWay}" Grid.ColumnSpan="2" Margin="0,26,0,0" Grid.RowSpan="2" PreviewMouseWheel="ActiveListView_PreviewMouseWheel">
@@ -515,7 +517,7 @@ Title="Tailgrab Player Panel"
                             <GridSplitter Name="ActivePlayers_Vert" Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#FF3F3F46" ShowsPreview="False" ResizeDirection="Columns" DragCompleted="GridSplitter_DragCompleted"/>
 
                             <ScrollViewer Grid.Column="2" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <TextBox Name="UserAlertsBox" TextWrapping="Wrap" Text="{Binding SelectedActive.History, Mode=OneWay, FallbackValue='', TargetNullValue=''}" />
+                                <TextBox Name="UserAlertsBox" TextWrapping="Wrap" Text="{Binding SelectedActive.History, Mode=OneWay, FallbackValue='', TargetNullValue=''}" Background="#1E1E1E" Foreground="#FFE6E6E6" FontWeight="Bold"/>
                             </ScrollViewer>
                         </Grid>
                     </Grid>
@@ -783,7 +785,7 @@ Title="Tailgrab Player Panel"
                             <GridSplitter Name="PastPlayers_Vert" Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="#FF3F3F46" ShowsPreview="False" ResizeDirection="Columns" DragCompleted="GridSplitter_DragCompleted"/>
 
                             <ScrollViewer Grid.Column="2" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <TextBox Name="UserAlertsBoxPast" Grid.Column="2" Height="auto" Margin="4,0,8,0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Text="{Binding SelectedPast.History, Mode=OneWay, FallbackValue='', TargetNullValue=''}" />
+                                <TextBox Name="UserAlertsBoxPast" Grid.Column="2" Height="auto" Margin="4,0,8,0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Text="{Binding SelectedPast.History, Mode=OneWay, FallbackValue='', TargetNullValue=''}"  Background="#1E1E1E" Foreground="#FFE6E6E6" FontWeight="Bold"/>
                             </ScrollViewer>
                         </Grid>
                     </Grid>
@@ -1315,8 +1317,8 @@ Title="Tailgrab Player Panel"
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellEditingTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.AvatarName}" Binding="{Binding AvatarName}" SortMemberPath="AvatarName" Width="150*" />
-                                        <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.AvatarId}" SortMemberPath="AvatarId" Width="250">
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.AvatarName}" Binding="{Binding AvatarName}" SortMemberPath="AvatarName" Width="150*" IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.AvatarId}" SortMemberPath="AvatarId" Width="250" IsReadOnly="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock>
@@ -1329,7 +1331,7 @@ Title="Tailgrab Player Panel"
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
 
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.UserName}" Binding="{Binding UserName}" SortMemberPath="UserName" Width="150*" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.UserName}" Binding="{Binding UserName}" SortMemberPath="UserName" Width="150*" IsReadOnly="True" />
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.LastUpdated}" Binding="{Binding UpdatedAt, StringFormat={}{0:u}}" SortMemberPath="UpdatedAt" Width="150" IsReadOnly="True" />
                                     </DataGrid.Columns>
                                 </DataGrid>
@@ -1493,8 +1495,8 @@ Title="Tailgrab Player Panel"
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellEditingTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupName}" Binding="{Binding GroupName}" SortMemberPath="GroupName" Width="*" />
-                                        <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupId}" SortMemberPath="GroupId" Width="300">
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupName}" Binding="{Binding GroupName}" SortMemberPath="GroupName" Width="*" IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupId}" SortMemberPath="GroupId" Width="300" IsReadOnly="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock>
@@ -1549,7 +1551,7 @@ Title="Tailgrab Player Panel"
 
                                 <DataGrid Name="UserDbGrid" Grid.Row="1" AutoGenerateColumns="False" CanUserSortColumns="True" IsReadOnly="False" ItemsSource="{Binding UserDbView}" CellEditEnding="UserDbGrid_CellEditEnding" Grid.ColumnSpan="3">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.DisplayName}" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" Width="*" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.DisplayName}" Binding="{Binding DisplayName}" SortMemberPath="DisplayName" Width="*" IsReadOnly="True" />
                                         <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.UserId}" SortMemberPath="UserId" Width="300">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
@@ -2142,6 +2144,7 @@ Title="Tailgrab Player Panel"
                                         <Grid Margin="6">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
@@ -2153,25 +2156,38 @@ Title="Tailgrab Player Panel"
                                             </Grid.RowDefinitions>
 
                                             <Label Grid.Row="0" Grid.Column="0" 
-                                                   Content="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint}" 
+                                                   Content="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.Enable}" 
                                                    VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                            <TextBox Grid.Row="0" Grid.Column="1" 
-                                                     Name="VrOllamaEndpointBox" 
-                                                     Width="400" Margin="6,2" HorizontalAlignment="Left"
-                                                     ToolTip="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint.tooltip}"/>
+                                            <CheckBox Grid.Row="0" Grid.Column="1" 
+                                                      Name="EnableOllama" 
+                                                      VerticalAlignment="Center" Margin="6,2" 
+                                                      ToolTip="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.Enable.tooltip}"/>
 
                                             <Label Grid.Row="1" Grid.Column="0" 
+                                                   Content="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint}" 
+                                                   VerticalAlignment="Center" HorizontalAlignment="Right" 
+                                                   IsEnabled="{Binding IsChecked, ElementName=EnableOllama}"/>
+                                            <TextBox Grid.Row="1" Grid.Column="1" 
+                                                     Name="VrOllamaEndpointBox" 
+                                                     Width="400" Margin="6,2" HorizontalAlignment="Left"
+                                                     ToolTip="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaEndpoint.tooltip}"
+                                                     IsEnabled="{Binding IsChecked, ElementName=EnableOllama}"/>
+
+                                            <Label Grid.Row="2" Grid.Column="0" 
                                                    Content="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaAPIKey}" 
-                                                   VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
+                                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                                   IsEnabled="{Binding IsChecked, ElementName=EnableOllama}"/>
+                                            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
                                                 <PasswordBox 
                                                     Name="VrOllamaBox" 
                                                     Width="400" Margin="6,2" HorizontalAlignment="Left"
-                                                    ToolTip="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaAPIKey.tooltip}"/>
+                                                    ToolTip="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.OllamaAPIKey.tooltip}"
+                                                    IsEnabled="{Binding IsChecked, ElementName=EnableOllama}"/>
                                                 <Button 
                                                     Content="{DynamicResource UI.Tab.AIConfig.Group.OllamaCredentials.Action.ResetOllama}" 
                                                     Width="120" Margin="6,2" Background="#FFCC0000" Foreground="White"
-                                                    Click="ResetOllama_Click"/>
+                                                    Click="ResetOllama_Click"
+                                                    IsEnabled="{Binding IsChecked, ElementName=EnableOllama}"/>
                                             </StackPanel>
                                         </Grid>
                                     </GroupBox>
@@ -2426,9 +2442,29 @@ Title="Tailgrab Player Panel"
                                         </StackPanel>
 
 
-                                        <Label Grid.Row="6" Grid.Column="0" Content="{DynamicResource UI.Tab.Alerts.Group.ProfileAlert}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
-
                                         <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
+                                            <Label Content="{DynamicResource UI.Tab.Alerts.Group.Staff}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
+                                            <ComboBox Name="GroupStaffSound" ItemsSource="{Binding DataContext.AlertSoundOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          SelectedValuePath="Value" DisplayMemberPath="Name" Margin="2,2,2,2" Width="200"/>
+                                            <Button Content="🔊" Padding="6,2" Margin="4,2,0,2" ToolTip="Test Sound" Click="TestSound_Click" Tag="{Binding ElementName=GroupStaffSound, Path=SelectedValue}">
+                                                <Button.IsEnabled>
+                                                    <MultiBinding Converter="{StaticResource SoundNotNoneConverter}">
+                                                        <Binding ElementName="GroupStaffSound" Path="SelectedValue"/>
+                                                    </MultiBinding>
+                                                </Button.IsEnabled>
+                                            </Button>
+
+                                            <Label Content="{DynamicResource UI.Tab.Alerts.Group.Class}" VerticalAlignment="Center" HorizontalAlignment="Right" Height="26" Margin="32,0,0,0"/>
+                                            <ComboBox Name="GroupStaffColor" ItemsSource="{Binding DataContext.AlertColorOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          SelectedValuePath="Value" 
+                                                          ItemTemplate="{StaticResource DualColorItemTemplate}"
+                                                          Margin="2,2,2,2" Width="260"/>
+                                        </StackPanel>
+
+
+                                        <Label Grid.Row="7" Grid.Column="0" Content="{DynamicResource UI.Tab.Alerts.Group.ProfileAlert}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
+
+                                        <StackPanel Grid.Row="7" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
                                             <Label Content="{DynamicResource UI.Tab.Alerts.Group.Warn}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
                                             <ComboBox Name="ProfileWarnSound" ItemsSource="{Binding DataContext.AlertSoundOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           SelectedValuePath="Value" DisplayMemberPath="Name" Margin="2,2,2,2" Width="200"/>
@@ -2447,7 +2483,7 @@ Title="Tailgrab Player Panel"
                                                           Margin="2,2,2,2" Width="260"/>
                                         </StackPanel>
 
-                                        <StackPanel Grid.Row="7" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
+                                        <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
                                             <Label Content="{DynamicResource UI.Tab.Alerts.Group.Nuisance}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
                                             <ComboBox Name="ProfileNuisanceSound" ItemsSource="{Binding DataContext.AlertSoundOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           SelectedValuePath="Value" DisplayMemberPath="Name" Margin="2,2,2,2" Width="200"/>
@@ -2466,7 +2502,7 @@ Title="Tailgrab Player Panel"
                                                           Margin="2,2,2,2" Width="260"/>
                                         </StackPanel>
 
-                                        <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
+                                        <StackPanel Grid.Row="9" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6" Grid.ColumnSpan="2">
                                             <Label Content="{DynamicResource UI.Tab.Alerts.Group.Crasher}" VerticalAlignment="Center" HorizontalAlignment="Left" Height="26" Margin="32,0,0,0" Width="75"/>
                                             <ComboBox Name="ProfileCrasherSound" ItemsSource="{Binding DataContext.AlertSoundOptions, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           SelectedValuePath="Value" DisplayMemberPath="Name" Margin="2,2,2,2" Width="200"/>
@@ -2522,6 +2558,7 @@ Title="Tailgrab Player Panel"
                                                 <ColumnDefinition Width="200"/>
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
                                                 <RowDefinition Height="Auto"/>
                                                 <RowDefinition Height="Auto"/>
                                                 <RowDefinition Height="Auto"/>
@@ -2605,6 +2642,16 @@ Title="Tailgrab Player Panel"
                                             <ComboBox Grid.Row="7" Grid.Column="2" Name="Class04ForegroundCombo" Margin="4,2"
                                                       ItemsSource="{Binding ColorOptions}" 
                                                       SelectedValue="{Binding SelectedClass04Foreground, Mode=TwoWay}"
+                                                      ItemTemplate="{StaticResource SingleColorItemTemplate}"/>
+
+                                            <Label Grid.Row="8" Grid.Column="0" Content="{DynamicResource UI.Tab.Colors.Group.Staff}" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#FFE6E6E6"/>
+                                            <ComboBox Grid.Row="8" Grid.Column="1" Name="StaffBackgroundCombo" Margin="4,2"
+                                                      ItemsSource="{Binding ColorOptions}" 
+                                                      SelectedValue="{Binding SelectedStaffBackground, Mode=TwoWay}"
+                                                      ItemTemplate="{StaticResource SingleColorItemTemplate}"/>
+                                            <ComboBox Grid.Row="8" Grid.Column="2" Name="StaffForegroundCombo" Margin="4,2"
+                                                      ItemsSource="{Binding ColorOptions}" 
+                                                      SelectedValue="{Binding SelectedStaffForeground, Mode=TwoWay}"
                                                       ItemTemplate="{StaticResource SingleColorItemTemplate}"/>
 
                                         </Grid>
