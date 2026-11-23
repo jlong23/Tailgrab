@@ -10,7 +10,8 @@ namespace Tailgrab.Common
         None = 0,
         Watch = 1,
         Nuisance = 2,
-        Crasher = 3
+        Crasher = 3,
+        Staff = 4
     }
 
     public class AlertTypeEnumMapper
@@ -24,6 +25,7 @@ namespace Tailgrab.Common
                 AlertTypeEnum.Watch => "Text.AlertTypeEnum.Watch",
                 AlertTypeEnum.Nuisance => "Text.AlertTypeEnum.Nuisance",
                 AlertTypeEnum.Crasher => "Text.AlertTypeEnum.Crasher",
+                AlertTypeEnum.Staff => "Text.AlertTypeEnum.Staff",
                 _ => "Text.AlertTypeEnum.Default",
             };
             return (string)resources[key];
@@ -36,6 +38,7 @@ namespace Tailgrab.Common
                 "Watch" => AlertTypeEnum.Watch,
                 "Nuisance" => AlertTypeEnum.Nuisance,
                 "Crasher" => AlertTypeEnum.Crasher,
+                "Staff" => AlertTypeEnum.Staff,
                 _ => AlertTypeEnum.None
             };
         }
@@ -47,6 +50,7 @@ namespace Tailgrab.Common
                 AlertTypeEnum.Watch => "Watch",
                 AlertTypeEnum.Nuisance => "Nuisance",
                 AlertTypeEnum.Crasher => "Crasher",
+                AlertTypeEnum.Staff => "Staff",
                 _ => "None"
             };
         }
@@ -73,6 +77,7 @@ namespace Tailgrab.Common
                 AlertTypeEnum.Watch => "Icon.AlertTypeEnum.Watch",
                 AlertTypeEnum.Nuisance => "Icon.AlertTypeEnum.Nuisance",
                 AlertTypeEnum.Crasher => "Icon.AlertTypeEnum.Crasher",
+                AlertTypeEnum.Staff => "Icon.AlertTypeEnum.Staff",
                 _ => "Icon.AlertTypeEnum.Default",
             };
             if (key == "Icon.AlertTypeEnum.Default")
@@ -93,6 +98,7 @@ namespace Tailgrab.Common
                 AlertTypeEnum.Watch => "Brush.AlertTypeEnum.Watch",
                 AlertTypeEnum.Nuisance => "Brush.AlertTypeEnum.Nuisance",
                 AlertTypeEnum.Crasher => "Brush.AlertTypeEnum.Crasher",
+                AlertTypeEnum.Staff => "Brush.AlertTypeEnum.Staff",
                 _ => "Brush.AlertTypeEnum.Default",
             };
             return (WpfBrush)resources[key];
@@ -104,7 +110,8 @@ namespace Tailgrab.Common
                 new AlertTypeOption("None", AlertTypeEnum.None),
                 new AlertTypeOption("Watch", AlertTypeEnum.Watch),
                 new AlertTypeOption("Nuisance", AlertTypeEnum.Nuisance),
-                new AlertTypeOption("Crasher", AlertTypeEnum.Crasher)
+                new AlertTypeOption("Crasher", AlertTypeEnum.Crasher),
+                new AlertTypeOption("Staff", AlertTypeEnum.Staff)
             };
         }
     }
