@@ -5,13 +5,14 @@ using System.Text;
 using System.Net.Http;
 using Tailgrab.Clients.OSC;
 using Tailgrab.Common;
+using Tailgrab.Manager;
 
 
 namespace Tailgrab.Actions
 {
     public interface IAction
     {
-        void PerformAction(Dictionary<string, string> content);
+        void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry);
     }
 
     public static class ActionDataFormater
@@ -45,7 +46,7 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (DelayMilliseconds <= 0)
             {
@@ -77,7 +78,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added KeystrokesAction: Window Title: '{WindowTitle}' with Keys: {Keys}.");
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (WindowTitle == null || Keys == null)
             {
@@ -285,7 +286,7 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
 
             if (LocalSvcRegistry == null)
@@ -367,7 +368,7 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (string.IsNullOrEmpty(Text))
             {
@@ -403,7 +404,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added PlaySoundAction: SoundFile: '{soundFile}'.");
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             var soundFile = this.soundFile;
             if (string.IsNullOrEmpty(soundFile))
@@ -414,7 +415,8 @@ namespace Tailgrab.Actions
             // Play the sound file
             // (Implementation depends on the audio library you are using)
             logger.Info($"PlaySoundAction: Playing SoundFile: '{soundFile}'.");
-            SoundManager.PlaySound(soundFile);
+            SoundManager soundManager = serviceRegistry.GetSoundManager();
+            soundManager.PlaySound(soundFile);
         }
 
         public override string ToString()
@@ -442,7 +444,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added HTTPGetAction: Url: '{url}'; Timeout: {timeout}.");
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             var url = this.Url;
             if (string.IsNullOrEmpty(url))
@@ -503,7 +505,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added HTTPPostAction: Url: '{url}'; Timeout: {timeout}.");
         }
 
-        public void PerformAction(Dictionary<string, string> content)
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             var url = this.Url;
             if (string.IsNullOrEmpty(url))

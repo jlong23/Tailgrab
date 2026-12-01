@@ -1,10 +1,11 @@
 using NLog;
 using System.IO;
 using System.Media;
-using System.Windows.Media;
-using System.Windows.Threading;
+using Tailgrab.Clients.Audio;
+using Tailgrab.Clients.Omnivoice;
+using Tailgrab.Common;
 
-namespace Tailgrab.Common
+namespace Tailgrab.Manager
 {
     /// <summary>
     /// Central sound playback helper. Call from anywhere in the solution:
@@ -13,10 +14,12 @@ namespace Tailgrab.Common
     /// <code>SoundManager.PlaySound("notification");</code>
     /// which will look for ./sounds/notification.wav|.mp3|.ogg
     /// </summary>
-    public static class SoundManager
+    public class SoundManager
     {
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
         private static readonly string[] allSystemSounds = { "*NONE", "Asterisk", "Beep", "Exclamation", "Warning", "Hand", "Error", "Question" };
+
+        private readonly ServiceRegistry _ServiceRegistry;
 
         #region Configuration
         public static bool EnableSounds
@@ -26,11 +29,17 @@ namespace Tailgrab.Common
         }
 
         #endregion
+
+        public SoundManager(ServiceRegistry serviceRegistry)
+        {
+            this._ServiceRegistry = serviceRegistry;
+        }
+
         /// <summary>
         /// Enumerate available sound base filenames (without extension) from the ./sounds directory.
         /// Looks for files with extensions: .wav, .mp3, .ogg and returns a distinct, ordered list.
         /// </summary>
-        public static List<string> GetAvailableSounds()
+        public List<string> GetAvailableSounds()
         {
             try
             {
@@ -63,7 +72,7 @@ namespace Tailgrab.Common
             return new List<string>();
         }
 
-        public static void PlayAlertSound(string alertKey, AlertTypeEnum alertType)
+        public void PlayAlertSound(string alertKey, AlertTypeEnum alertType)
         {
             if (!EnableSounds) return;
 
@@ -80,7 +89,7 @@ namespace Tailgrab.Common
         /// (checked in order): .wav, .mp3, .ogg
         /// </summary>
         /// <param name="name">System code or base filename</param>
-        public static void PlaySound(string? name)
+        public void PlaySound(string? name)
         {
             if (string.IsNullOrWhiteSpace(name)) return;
 
@@ -112,7 +121,7 @@ namespace Tailgrab.Common
             PlaySoundFromApplicationPath(name);
         }
 
-        public static void PlaySoundFromApplicationPath(string soundFileName)
+        public void PlaySoundFromApplicationPath(string soundFileName)
         {
             if (!EnableSounds) return;
     
@@ -161,68 +170,67 @@ namespace Tailgrab.Common
             }
         }
 
-        private static void PlayFile(string path)
+
+        private void PlayFile(string path)
         {
-            var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext == ".wav")
+            if (!File.Exists(path))
             {
-                try
-                {
-                    // SoundPlayer supports WAV playback simply
-                    Task.Run(() =>
-                    {
-                        try
-                        {
-                            using var sp = new SoundPlayer(path);
-                            sp.Play();
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Warn(ex, $"Failed to play wav '{path}'");
-                        }
-                    });
-                }
-                catch (Exception ex)
-                {
-                    Logger.Warn(ex, $"Failed to start playback for wav '{path}'");
-                }
+                Logger.Warn($"Audio file not found: {path}");
+                return;
             }
-            else
+
+            try
             {
-                // For mp3/ogg attempt to play using WPF MediaPlayer on an STA thread with its own Dispatcher
-                var t = new Thread(() =>
+                byte[]? audioBytes = File.ReadAllBytes(path);
+
+                if (audioBytes == null || audioBytes.Length == 0)
                 {
-                    try
-                    {
-                        var player = new MediaPlayer();
-                        player.Open(new Uri(path));
+                    Logger.Warn($"Audio file is empty: {path}");
+                    return;
+                }
 
-                        // When playback ends or fails, shutdown the dispatcher to allow thread to exit
-                        player.MediaEnded += (_, __) =>
-                        {
-                            try { player.Close(); } catch { }
-                            Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
-                        };
-                        player.MediaFailed += (_, __) =>
-                        {
-                            try { player.Close(); } catch { }
-                            Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
-                        };
+                // Get file extension for format reference
+                string ext = Path.GetExtension(path);
+                PlayAudio(audioBytes, ext);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, $"Failed to read audio file '{path}'");
+            }
+        }
 
-                        player.Play();
+        private void PlayAudio(byte[] audioBytes, string fileExtension)
+        {
+            MultiDevicePlayer? player = _ServiceRegistry.GetMultiDevicePlayer();
 
-                        // Start a dispatcher loop to service MediaPlayer events
-                        Dispatcher.Run();
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn(ex, $"Failed to play media '{path}'");
-                    }
-                });
+            if (player == null)
+            {
+                Logger.Warn("MultiDevicePlayer not available");
+                return;
+            }
 
-                t.IsBackground = true;
-                t.SetApartmentState(ApartmentState.STA);
-                t.Start();
+            if (audioBytes == null || audioBytes.Length == 0)
+            {
+                Logger.Warn("Audio bytes are null or empty");
+                return;
+            }
+
+            try
+            {
+                List<AudioChannelSettings> outputDevices = player.GetSelectedDevices();
+
+                if (outputDevices.Count == 0)
+                {
+                    Logger.Debug("No output devices selected for playback");
+                    return;
+                }
+
+                // MultiDevicePlayer now handles WAV/MP3/OGG decoding via AudioDecoder
+                player.Play(audioBytes, outputDevices);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, $"Failed to play audio using MultiDevicePlayer");
             }
         }
     }

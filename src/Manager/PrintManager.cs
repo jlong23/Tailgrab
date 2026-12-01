@@ -133,7 +133,11 @@ namespace Tailgrab.Manager
             {
                 if (evaluated != null)
                 {
-                    evaluatedText = System.Text.Encoding.UTF8.GetString(evaluated.Evaluation);
+                    evaluatedText = System.Text.Encoding.UTF8.GetString(evaluated.Evaluation ?? Array.Empty<byte>());
+                    if (string.IsNullOrEmpty(evaluatedText))
+                    {
+                        evaluatedText = CommonConst.TEXT_NO_AI_EVALUATION;
+                    }
                     aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText)) ?? AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.INVALID_RESPONSE);
 
                     PrintReference? reference = _PrintReferences.GetValueOrDefault(printInfo.Id);
@@ -143,7 +147,8 @@ namespace Tailgrab.Manager
                     }                        
 
                     _Logger.Info($"Ollama classification for Print item {printInfo.Id}: {aiClassification}: {evaluatedText}");
-                    if (!aiClassification.Equals("OK") && !evaluated.IsIgnored)
+                    AIEvalutionEnum classification = AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText);
+                    if (classification > AIEvalutionEnum.OK && !evaluated.IsIgnored)
                     {
                         player = PlayerManager.AddPlayerEventByUserId(printInfo.OwnerId, PlayerEvent.EventType.Print, $"AI Evaluation: Print {printInfo.Id} was classified {aiClassification}");
                         player?.AddAlertMessage(AlertClassEnum.Print, AlertTypeEnum.Nuisance, $"{aiClassification}");

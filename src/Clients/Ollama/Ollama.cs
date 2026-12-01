@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net.Http;
 using Tailgrab.Common;
 using Tailgrab.Events.Internal;
+using Tailgrab.Manager;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.SetupWizard;
@@ -113,7 +114,7 @@ namespace Tailgrab.Clients.Ollama
 
 
         #region Queue Management
-        public static async Task ProcessEvalutionQueueTasks(ConcurrentPriorityQueue<IHavePriority<int>, int> evalutationQueue, ServiceRegistry serviceRegistry, bool isEnabled)
+        public async Task ProcessEvalutionQueueTasks(ConcurrentPriorityQueue<IHavePriority<int>, int> evalutationQueue, ServiceRegistry serviceRegistry, bool isEnabled)
         {
             if( SetupWizardHelper.IsFirstTimeSetup())
             {
@@ -306,7 +307,7 @@ namespace Tailgrab.Clients.Ollama
             }
         }
 
-        private static async Task<bool> ProfileEvaluateItem(bool isEnabled, ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry, OllamaApiClient? ollamaApi, QueuedProcess item)
+        private async Task<bool> ProfileEvaluateItem(bool isEnabled, ConcurrentPriorityQueue<IHavePriority<int>, int> priorityQueue, ServiceRegistry serviceRegistry, OllamaApiClient? ollamaApi, QueuedProcess item)
         {
             try
             {
@@ -503,7 +504,7 @@ namespace Tailgrab.Clients.Ollama
             return profileEvaluation;
         }
 
-        private static void UpdatePlayerWithEvaluation(QueuedProcess item, ProfileEvaluation evaluation)
+        private void UpdatePlayerWithEvaluation(QueuedProcess item, ProfileEvaluation evaluation)
         {
             Player? player = PlayerManager.GetPlayerByUserId(item.UserId ?? string.Empty);
             if (player != null)
@@ -519,9 +520,10 @@ namespace Tailgrab.Clients.Ollama
             }
         }
 
-        private static void ProfileViewUpdate(Player player)
+        private void ProfileViewUpdate(Player player)
         {
             AIEvalutionEnum evaluationEnum = AIEvalutionEnumMapper.MapEvaluationToEnum(player.AIEval);
+            SoundManager soundManager = _ServiceRegistry.GetSoundManager();
 
             if (evaluationEnum > AIEvalutionEnum.OK)
             {
@@ -529,15 +531,15 @@ namespace Tailgrab.Clients.Ollama
                 {
                     case AIEvalutionEnum.HARASSMENT_AND_BULLYING:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, "Hate");
-                        SoundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
+                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
                         break;
                     case AIEvalutionEnum.EXPLICIT_SEXUAL:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, "Sexual");
-                        SoundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
+                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
                         break;
                     case AIEvalutionEnum.SELF_HARM:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Watch, "Self-Harm");
-                        SoundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch);
+                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch);
                         break;
                 }
 
@@ -637,18 +639,12 @@ namespace Tailgrab.Clients.Ollama
             OllamaApiClient? ollamaApi, 
             ImageReference imageReference)
         {
-            _Logger.Debug($"Classifying image from Asset: {imageReference.InventoryId} URI: {imageReference.ItemContentUrl}");
+            _Logger.Info($"Classifying image from Asset: {imageReference.InventoryId} URI: {imageReference.ItemContentUrl}");
             ImageEvaluation? imageEvaluation = new ImageEvaluation();
             try
             {
                 // If No AI Evaluation, then return a standard "No AI Evaluation" payload
-                if(!isEnabled)
-                {
-                    NoImageEvaluationPayload(serviceRegistry, imageReference, imageEvaluation);
-                    return;
-                }
-
-                if (ollamaApi == null)
+                if( !isEnabled || ollamaApi == null )
                 {
                     NoImageEvaluationPayload(serviceRegistry, imageReference, imageEvaluation);
                     return;
@@ -683,6 +679,7 @@ namespace Tailgrab.Clients.Ollama
             }
             catch (Exception ex)
             {
+                _Logger.Error(ex, $"Error classifying image from AssetId: {imageReference.InventoryId} / {imageReference.ItemContentUrl}");
                 _Logger.Warn($"Ollama image classification failed for AssetId: {imageReference.InventoryId} / {imageReference.ItemContentUrl}. Retrying ({imageReference.retries}/{MaxRetries}) due to {ex.Message}");
                 imageReference.retries++;
                 if (imageReference.retries < MaxRetries)
@@ -709,9 +706,9 @@ namespace Tailgrab.Clients.Ollama
                 InventoryId = imageReference.InventoryId,
                 UserId = imageReference.UserId,
                 Md5checksum = imageReference.Md5Hash,
-                Evaluation = System.Text.Encoding.UTF8.GetBytes("No AI Evaluation."),
+                Evaluation = System.Text.Encoding.UTF8.GetBytes(CommonConst.TEXT_NO_AI_EVALUATION),
                 LastDateTime = DateTime.UtcNow,
-                IsIgnored = false
+                IsIgnored = false                
             };
             UpdatePlayerView(serviceRegistry, imageReference, imageEvaluation);
         }
@@ -802,7 +799,6 @@ namespace Tailgrab.Clients.Ollama
                     imageEvaluation ?? new ImageEvaluation(),
                     DateTime.Now
                 ));
-                //serviceRegistry.GetPrintManager().UpdatePlayerPrint(imageReference.PrintInfo, imageEvaluation);
             }
 
             if( imageReference.ItemType.Equals("Emoji",StringComparison.OrdinalIgnoreCase))

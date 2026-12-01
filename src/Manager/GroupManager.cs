@@ -4,7 +4,7 @@ using NLog;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
 using System.Security.Cryptography;
-using System.Text;  
+using System.Text;
 using Tailgrab.Clients.Github;
 using Tailgrab.Clients.Ollama;
 using Tailgrab.Clients.XSOverlay;
@@ -193,8 +193,8 @@ namespace Tailgrab.Manager
                         "<b>Group Watch Alert</b>", 
                         $"<b>{player.DisplayName}</b> has group membership alerts:\r\n{groupNames}", 
                         groupAlert);
-
-                    SoundManager.PlayAlertSound(CommonConst.Group_Alert_Key, maxAlertType);
+                    SoundManager soundManager = serviceRegistry.GetSoundManager();
+                    soundManager.PlayAlertSound(CommonConst.Group_Alert_Key, maxAlertType);
                     return true;
                 }
             }

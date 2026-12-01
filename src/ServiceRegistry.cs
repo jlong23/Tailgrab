@@ -50,12 +50,14 @@ namespace Tailgrab
         ConfigurationManager? configurationManager = null;
         TTSManager? ttsManager = null;
         ServiceCollection services = new ServiceCollection();
-        private VRCDBClient _VRCDBClient = new VRCDBClient();
+        VRCDBClient _VRCDBClient = new VRCDBClient();
         OfficeClient? officeClient;
         McpSubscriptionManager? _subscriptionManager = null;
         VRChatOSCChatbox? oscChatbox = new VRChatOSCChatbox();
         OmniVoiceClient? omniVoiceClient = new OmniVoiceClient();
         MultiDevicePlayer? multiDevicePlayer = new MultiDevicePlayer();
+        
+        //SoundManager? soundManager = new SoundManager(this);
 
 
         private OBSClient? obsClient;
@@ -380,6 +382,10 @@ namespace Tailgrab
             return _VRCDBClient;
         }
 
+        public SoundManager GetSoundManager()
+        {
+            return new SoundManager(this);
+        }
         #endregion
 
         #region

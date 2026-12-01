@@ -22,6 +22,9 @@ namespace Tailgrab.Common
             if (string.IsNullOrEmpty(imageEvaluation))
                 return AIEvalutionEnum.NOT_AVAILABLE;
 
+            if (CheckLines(imageEvaluation, CommonConst.TEXT_NO_AI_EVALUATION))
+                return AIEvalutionEnum.NOT_AVAILABLE;
+
             if (CheckLines(imageEvaluation, CommonConst.AI_EVALUATION_OK))
                 return AIEvalutionEnum.OK;
 
@@ -112,7 +115,7 @@ namespace Tailgrab.Common
         {
             string[] lines = input.Split(['\n'], StringSplitOptions.RemoveEmptyEntries);
 
-            if (lines.Length < 2)
+            if (lines.Length < 1)
             {
                 return false;
             }

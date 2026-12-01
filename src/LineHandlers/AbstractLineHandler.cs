@@ -88,7 +88,7 @@ namespace Tailgrab.LineHandler
                 else
                 {
                     logger.Debug(action.ToString() ?? "Action description is null");
-                    action.PerformAction(content);
+                    action.PerformAction(content, _serviceRegistry);
                 }
             }
         }

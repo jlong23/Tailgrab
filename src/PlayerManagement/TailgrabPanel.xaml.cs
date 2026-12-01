@@ -902,7 +902,8 @@ namespace Tailgrab.PlayerManagement
 
         private void LoadAlertClassSettings()
         {
-            List<string> sounds = SoundManager.GetAvailableSounds();
+            SoundManager soundManager = _serviceRegistry.GetSoundManager();
+            List<string> sounds = soundManager.GetAvailableSounds();
             AlertSoundOptions = [.. sounds.Select(s => new AlertSoundOption(s, s))];
 
             // Avatar Alerts
@@ -977,7 +978,8 @@ namespace Tailgrab.PlayerManagement
         {
             if (sender is System.Windows.Controls.Button button && button.Tag is string soundName)
             {
-                SoundManager.PlaySound(soundName);
+                SoundManager soundManager = _serviceRegistry.GetSoundManager();
+                soundManager.PlaySound(soundName);
             }
         }
 
@@ -1135,7 +1137,7 @@ namespace Tailgrab.PlayerManagement
             {
                 if (_serviceRegistry.GetMultiDevicePlayer() != null)
                 {
-                    _serviceRegistry.GetMultiDevicePlayer().SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, value, IsChannel01Muted);
+                    _serviceRegistry?.GetMultiDevicePlayer()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, value, IsChannel01Muted);
                     OnPropertyChanged(nameof(Channel01Volume));
                 }
             }

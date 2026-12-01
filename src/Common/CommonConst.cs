@@ -172,6 +172,7 @@ namespace Tailgrab.Common
         public const int IMAGE_EVALUATION_PRIORITY_STICKER = 20;
         public const int IMAGE_EVALUATION_PRIORITY_PRINT = 25;
 
+        public const string TEXT_NO_AI_EVALUATION = "No AI Evaluation.";
 
         public static AlertTypeEnum AlertTypeEnumFromString(string alertType)
         {

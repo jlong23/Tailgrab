@@ -21,6 +21,7 @@ using Tailgrab.Clients.XSOverlay;
 using Tailgrab.Common;
 using Tailgrab.Events.Internal;
 using Tailgrab.Events.VRChat;
+using Tailgrab.MCP.Tools;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.Views;
@@ -207,6 +208,8 @@ namespace Tailgrab.Manager
          */
         public static void UpdateMatchingAvatars(Avatar avatar)
         {
+            bool isSexualContent = avatar.Tags.Contains("content_sex");
+
             List<Player> matchingPlayers = PlayerManager.FindPlayersByAvatar(avatar.Name);
             foreach (Player player in matchingPlayers)
             {
@@ -215,6 +218,15 @@ namespace Tailgrab.Manager
                     player.AvatarId = avatar.Id;
                     _Logger.Info($"Updated Player {player.DisplayName} to use Avatar ID: {avatar.Id} for Avatar Name: {avatar.Name}");
                     player.AddEvent(new PlayerEvent(PlayerEvent.EventType.AvatarLookup, $"Updated to use Avatar ID: {avatar.Id} for Avatar Name: {avatar.Name}"));
+                    if( isSexualContent)
+                    {
+                        PlayerManager.AddPlayerEventByDisplayName(player.DisplayName,
+                            PlayerEvent.EventType.AvatarWatch,
+                            $"User has used a Tagged Sexual Avatar : {avatar.Name} alertType: Nuisance");
+
+                        player.AddAlertMessage(AlertClassEnum.Avatar, AlertTypeEnum.Nuisance, $"{avatar.Name}");
+                    }
+
                     PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
                 }
             }
@@ -509,7 +521,8 @@ namespace Tailgrab.Manager
             {
                 // Play alert sound based on the highest alert type found for the avatar
                 AlertTypeEnum maxAlertType = bannedAvatars[0].AlertType;
-                SoundManager.PlayAlertSound(CommonConst.Avatar_Alert_Key, maxAlertType);
+                SoundManager soundManager = _serviceRegistry.GetSoundManager();
+                soundManager.PlayAlertSound(CommonConst.Avatar_Alert_Key, maxAlertType);
 
                 return bannedAvatars[0];
             }
@@ -826,12 +839,12 @@ namespace Tailgrab.Manager
         {
             if (alertType >= AlertTypeEnum.Nuisance)
             {
-                Task.Run(() => _serviceRegistry.GetVRChatAPIClient().BlockAvatarGlobal(avatarId));
+                Task.Run(() => _serviceRegistry?.GetVRChatAPIClient().BlockAvatarGlobal(avatarId));
                 _Logger.Info($"Avatar {avatarId} was Globaly blocked");
             }
             else
             {
-                Task.Run(() => _serviceRegistry.GetVRChatAPIClient().DeleteAvatarGlobal(avatarId));
+                Task.Run(() => _serviceRegistry?.GetVRChatAPIClient().DeleteAvatarGlobal(avatarId));
                 _Logger.Info($"Avatar {avatarId} was Globaly un-blocked");
             }
         }
@@ -1676,7 +1689,6 @@ namespace Tailgrab.Manager
             {
                 // Handle other internal event types here if needed
                 default:
-                    _Logger.Debug($"Received unhandled internal event type: {internalEvent.InternalType}");
                     break;
             }
 

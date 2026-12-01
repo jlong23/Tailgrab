@@ -15,5 +15,6 @@ namespace Tailgrab.Events.Internal
         StickerAIEvaluation,
         EmojiAIEvaluation,
         UserBIOAIEvaluation,
+        UserLoadedFully
     }
 }

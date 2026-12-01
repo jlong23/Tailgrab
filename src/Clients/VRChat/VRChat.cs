@@ -157,14 +157,20 @@ namespace Tailgrab.Clients.VRChat
             {
                 // @TODO Ugly hack to test if we can get the user info, if we can then we are logged in and cookies are valid.
                 // User is Lt_Shadow of Furry Hideout
-                var user = _vrchat.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
-                if (user.Value != null )
+                try
                 {
-                    var cookies = _vrchat.GetCookies();
-                    PersistCookies(cookies);
-                    return true;
+                    var user = _vrchat.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
+                    if (user.Value != null)
+                    {
+                        var cookies = _vrchat.GetCookies();
+                        PersistCookies(cookies);
+                        return true;
+                    }
                 }
-                    
+                catch (Exception ex2)
+                {
+                }
+
                 logger.Error(ex, $"Failed to Log Into VRC and to save cookies': {ex.Message}");
                 System.Windows.MessageBox.Show($"Failed to Log Into VRChat Web API, check logs for details. Error: {ex.Message}", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
                 return false;

@@ -1,7 +1,8 @@
 {
   "profiles": {
     "tailgrab": {
-      "commandName": "Project"
+      "commandName": "Project",
+      "debugEngines": "managed,native"
     }
   }
 }

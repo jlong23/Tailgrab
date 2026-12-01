@@ -81,12 +81,18 @@ namespace Tailgrab.Clients.Audio
 
         #region Play Audio to select devices
         /// <summary>
-        /// Plays WAV bytes to multiple output devices simultaneously
+        /// Plays decoded audio (WAV, MP3, OGG) to multiple output devices simultaneously
         /// deviceNames: e.g. ["Steam Streaming Speakers", "Speakers (Realtek Audio)"]
         /// </summary>
-        public void Play(byte[] wavBytes, params List<AudioChannelSettings> deviceNames)
+        public void Play(byte[] audioBytes, params List<AudioChannelSettings> deviceNames)
         {
-            Stop(); // stop any previous playback            
+            Stop(); // stop any previous playback
+
+            if (audioBytes == null || audioBytes.Length == 0)
+            {
+                _Logger.Warn("Audio bytes are null or empty");
+                return;
+            }
 
             _Logger.Debug($"Starting playback to {deviceNames.Count()} devices.");
 
@@ -94,7 +100,7 @@ namespace Tailgrab.Clients.Audio
             {
                 _Logger.Debug($"Attempting to play to device: {item.DeviceName} with volume: {item.Volume}, IsMuted: {item.IsMuted}");
 
-                if ( item.IsMuted)
+                if (item.IsMuted)
                 {
                     _Logger.Debug($"Skipping muted device: {item.DeviceName}");
                     continue;
@@ -112,11 +118,14 @@ namespace Tailgrab.Clients.Audio
                         continue;
                     }
 
+                    // Decode audio to get proper wave format (auto-detects WAV/MP3/OGG and handles metadata)
+                    IWaveProvider? decodedReader = AudioDecoder.DecodeAudio(audioBytes);
 
-                    // Each device needs its own reader (independent playback position)
-                    IWaveProvider reader = new RawSourceWaveStream(
-                        new MemoryStream(wavBytes),
-                        new WaveFormat(24000, 16, 1)); // adjust to your actual WAV format
+                    if (decodedReader == null)
+                    {
+                        _Logger.Warn($"Failed to decode audio");
+                        continue;
+                    }
 
                     //var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 200);
                     var player = new WasapiPlayerBuilder()
@@ -126,16 +135,16 @@ namespace Tailgrab.Clients.Audio
                         .WithEventSync()
                         .Build();
 
-                    player.Init(reader);
+                    player.Init(decodedReader);
                     player.Volume = item.Volume;
                     player.Play();
                     _Logger.Debug($"Playing audio to device: {item.DeviceName} with volume: {item.Volume}");
 
                     _players.Add(player);
-                    _readers.Add(reader);
+                    _readers.Add(decodedReader);
 
                     // Cleanup when playback stops
-                    _ = MonitorPlaybackAsync(player, reader, item.DeviceName);
+                    _ = MonitorPlaybackAsync(player, decodedReader, item.DeviceName);
                 }
                 catch (Exception ex)
                 {

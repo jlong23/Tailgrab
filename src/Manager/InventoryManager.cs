@@ -16,6 +16,9 @@ namespace Tailgrab.Manager
         protected static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
         private static ServiceRegistry? _ServiceRegistry;
 
+        private Dictionary<string, List<CachedStickerSpawn>> _CachedStickerSpawns = new Dictionary<string, List<CachedStickerSpawn>>();
+        private Dictionary<string, List<CachedEvalSpawn>> _CachedEvalSpawns = new Dictionary<string, List<CachedEvalSpawn>>();
+
         [SetsRequiredMembers]
 
         public InventoryManager(ServiceRegistry registry)
@@ -43,62 +46,75 @@ namespace Tailgrab.Manager
             {
                 _Logger.Warn("ServiceRegistry is not initialized. Cannot fetch inventory item.");
                 return;
-
             }
 
             InventoryItem? item = null;
-
-            Player? player = PlayerManager.GetPlayerByUserId(userId);
-            if (player != null)
+            string itemName = "Unknown Item";
+            string itemUrl = "";
+            string itemContent = "";
+            string inventoryType = "Unknown Type";
+            string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
+            try
             {
-                string itemName = "Unknown Item";
-                string itemUrl = "";
-                string itemContent = "";
-                string inventoryType = "Unknown Type";
-                string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
-                try
+                item = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient()?.GetUserInventoryItem(userId, inventoryId))!.Result;
+                if (item != null)
                 {
-                    item = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient()?.GetUserInventoryItem(userId, inventoryId))!.Result;
-                    if (item != null)
-                    {
-                        _Logger.Debug($"{item.ToString()}");
+                    _Logger.Debug($"{item.ToString()}");
 
-                        itemName = item.Name ?? item.ItemType.ToString() ?? "Unknown Item";
-                        itemUrl = item.ImageUrl ?? "";
-                        itemContent = item.Metadata?.ImageUrl ?? itemUrl;
-                        inventoryType = item.ItemTypeLabel ?? "Unknown Type";
+                    itemName = item.Name ?? item.ItemType.ToString() ?? "Unknown Item";
+                    itemUrl = item.ImageUrl ?? "";
+                    itemContent = item.Metadata?.ImageUrl ?? itemUrl;
+                    inventoryType = item.ItemTypeLabel ?? "Unknown Type";
 
-                        _Logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for user {userId} / URL : {itemUrl}");
-                    }
+                    _Logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for user {userId} / URL : {itemUrl}");
                 }
-                catch (Exception ex)
+            }
+            catch (Exception ex)
+            {
+                _Logger.Warn($"Failed to fetch inventory item {inventoryId} / {inventoryType} for user {userId}: {ex.Message}");
+            }
+
+
+            if (inventoryType.Contains("Emoji") || inventoryType.Contains("Sticker"))
+            {
+                string evaluatedText = string.Empty;
+                var ollamaClient = _ServiceRegistry.GetOllamaAPIClient();
+                if (ollamaClient != null)
                 {
-                    _Logger.Warn($"Failed to fetch inventory item {inventoryId} / {inventoryType} for user {userId}: {ex.Message}");
+                    List<string> base64Images = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient().DownloadContentUrls(new List<string> { itemUrl, itemContent }))!.Result ?? new List<string>();
+
+                    ImageReference processItem = new ImageReference
+                    {
+                        Priority = CommonConst.IMAGE_EVALUATION_PRIORITY_STICKER,
+                        InventoryId = inventoryId,
+                        UserId = userId,
+                        Base64Data = base64Images,
+                        ItemName = itemName,
+                        ItemContentUrl = itemContent,
+                        ItemType = inventoryType
+                    };
+
+                    ollamaClient.EnqueueImageEvaluationRequest(processItem);
                 }
 
-                if (inventoryType.Contains("Emoji") || inventoryType.Contains("Sticker"))
+                // We can get Stickers events in the logs before the Player Events
+                Player? player = PlayerManager.GetPlayerByUserId(userId);
+                if (player != null)
                 {
-                    string evaluatedText = string.Empty;
-                    var ollamaClient = _ServiceRegistry.GetOllamaAPIClient();
-                    if (ollamaClient != null)
-                    {
-                        List<string> base64Images = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient().DownloadContentUrls(new List<string> { itemUrl, itemContent }))!.Result ?? new List<string>();
-
-                        ImageReference processItem = new ImageReference
-                        {
-                            Priority = CommonConst.IMAGE_EVALUATION_PRIORITY_STICKER,
-                            InventoryId = inventoryId,
-                            UserId = userId,
-                            Base64Data = base64Images,
-                            ItemName = itemName,
-                            ItemContentUrl = itemContent,
-                            ItemType = inventoryType
-                        };
-
-                        ollamaClient.EnqueueImageEvaluationRequest(processItem);
-                    }
-
                     _ServiceRegistry.GetPlayerManager().UserInventorySpawnPublic(itemUrl, player, inventoryType);
+                } 
+                else
+                {
+                    _Logger.Debug($"User player {userId} not found in PlayerManager. Caching sticker information for later processing.");
+                    // Cache the sticker information for later processing when the player is available
+                    if (_CachedStickerSpawns.TryGetValue(userId, out var cachedSpawns))
+                    {
+                        cachedSpawns.Add(new CachedStickerSpawn(userId, inventoryId, itemUrl, inventoryType));
+                    }
+                    else
+                    {
+                        _CachedStickerSpawns[userId] = new List<CachedStickerSpawn> { new CachedStickerSpawn(userId, inventoryId, itemUrl, inventoryType) };
+                    }
                 }
             }
         }
@@ -107,33 +123,93 @@ namespace Tailgrab.Manager
         private void OnWorldChange(WorldInstanceInfo worldInstanceInfo)
         {
             // Clear Cached Data?
+            _CachedStickerSpawns.Clear();
         }
 
         private void OnAIImageEvaluation(ImageReference processItem, ImageEvaluation? evaluated)
         {
+            _Logger.Debug($"Processing AI evaluation for inventory item {processItem.InventoryId} / {processItem.ItemType} for user {processItem.UserId}");
             string evaluatedText = string.Empty;
             string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
             Player? player = PlayerManager.GetPlayerByUserId(processItem.UserId);
 
             if (player != null)
             {
-                if (evaluated != null)
+                // Push the Images from the pre-cache onto the UI
+                if(_CachedStickerSpawns.TryGetValue(processItem.UserId, out var cachedSpawns))
                 {
-                    evaluatedText = System.Text.Encoding.UTF8.GetString(evaluated.Evaluation);
-                    aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText)) ?? AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.INVALID_RESPONSE);
-                    _Logger.Info($"Ollama classification for inventory item {processItem.InventoryId}: {aiClassification}: {evaluatedText}");
-                    if (!aiClassification.Equals("OK") && !evaluated.IsIgnored)
+                    _Logger.Debug($"Found {cachedSpawns.Count} cached sticker spawns for user {processItem.UserId}. Processing them now.");
+                    foreach (var cachedSpawn in cachedSpawns)
                     {
-                        PlayerManager.AddPlayerEventByUserId(processItem.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation: Spawned Item {processItem.ItemName} ({processItem.ItemType}) was classified {aiClassification}");
-                        player.AddAlertMessage(AlertClassEnum.EmojiSticker, AlertTypeEnum.Nuisance, $"{aiClassification}");
+                        if( cachedSpawn.InventoryId == processItem.InventoryId)
+                        {
+                            _ServiceRegistry?.GetPlayerManager().UserInventorySpawnPublic(cachedSpawn.ItemUrl, player, cachedSpawn.InventoryType);
+                        }
                     }
+                    _CachedStickerSpawns.Remove(processItem.UserId);
+                }
+
+                evaluatedText = System.Text.Encoding.UTF8.GetString(evaluated?.Evaluation ?? Array.Empty<byte>());
+                aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText)) ?? AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.INVALID_RESPONSE);
+                AIEvalutionEnum aIEvalutionEnum = AIEvalutionEnumMapper.MapEvaluationToEnum(evaluatedText);
+                _Logger.Info($"Ollama classification for inventory item {processItem.InventoryId}: {aiClassification}: {evaluatedText}");
+                if (aIEvalutionEnum > AIEvalutionEnum.OK && evaluated != null && !evaluated.IsIgnored)
+                {
+                    PlayerManager.AddPlayerEventByUserId(player.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation: Spawned Item {processItem.ItemName} ({processItem.ItemType}) was classified {aiClassification}");
+                    player.AddAlertMessage(AlertClassEnum.EmojiSticker, AlertTypeEnum.Nuisance, $"{aiClassification}");
                 }
 
                 PlayerInventory inventory = new(processItem.InventoryId, processItem.ItemName, processItem.ItemContentUrl, processItem.ItemType, aiClassification, evaluatedText);
-                player.Inventory.Add(inventory);
+                UpdateInsertPlayerInventory(player, inventory);
+            }
+            else
+            {
+                _Logger.Warn($"Player with userId {processItem.UserId} not found in PlayerManager. Cannot process AI evaluation for inventory item {processItem.InventoryId}.");
 
-                PlayerManager.AddPlayerEventByUserId(processItem.UserId, PlayerEvent.EventType.Emoji, $"Spawned Item: {processItem.ItemName} ({processItem.InventoryId})");
-                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+                if( _CachedEvalSpawns.TryGetValue(processItem.UserId, out var cachedEvalSpawns))
+                {
+                    cachedEvalSpawns.Add(new CachedEvalSpawn(processItem, evaluated));
+                }
+                else
+                {
+                    _CachedEvalSpawns[processItem.UserId] = new List<CachedEvalSpawn> { new CachedEvalSpawn(processItem, evaluated) };
+                }
+            }
+        }
+
+        private void UpdateInsertPlayerInventory(Player player, PlayerInventory inventory)
+        {
+            _Logger.Debug($"Updating/Inserting inventory item {inventory.InventoryId} for user {player.UserId}");        
+            List<PlayerInventory> inventoryList = player.Inventory;
+            foreach (var inv in inventoryList)
+            {
+                if (inv.InventoryId == inventory.InventoryId)
+                {
+                    _Logger.Debug($"Found existing inventory item {inventory.InventoryId} for user {player.UserId}. Updating it.");
+                    inv.ItemName = inventory.ItemName;
+                    inv.ItemUrl = inventory.ItemUrl;
+                    inv.InventoryType = inventory.InventoryType;
+                    inv.AIEvaluation = inventory.AIEvaluation;
+                    inv.EvaluatedText = inventory.EvaluatedText;
+                    return;
+                }
+            }
+
+            player.Inventory.Add(inventory);
+            PlayerManager.AddPlayerEventByUserId(player.UserId, PlayerEvent.EventType.Emoji, $"Spawned Item: {inventory.ItemName} ({inventory.InventoryId})");
+            PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+        }
+
+        public void OnUserLoadedFully(string userId)
+        {
+            _Logger.Debug($"User {userId} has fully loaded. Processing any cached AI evaluations for this user.");
+            if (_CachedEvalSpawns.TryGetValue(userId, out var cachedEvalSpawns))
+            {
+                foreach (var cachedEval in cachedEvalSpawns)
+                {
+                    OnAIImageEvaluation(cachedEval.ProcessItem, cachedEval.ImageEvaluation);
+                }
+                _CachedEvalSpawns.Remove(userId);
             }
         }
 
@@ -173,9 +249,12 @@ namespace Tailgrab.Manager
                     StickerAIEvaluationEvent stickerEvaluationEvent = (StickerAIEvaluationEvent)internalEvent;
                     OnAIImageEvaluation(stickerEvaluationEvent.ImageReference, stickerEvaluationEvent.EvaluationResult);
                     break;
+                case InternalEventType.UserLoadedFully:
+                    UserLoadedFullyEvent userLoadedFullyEvent = (UserLoadedFullyEvent)internalEvent;
+                    OnUserLoadedFully(userLoadedFullyEvent.UserId);
+                    break;
                 // Handle other internal event types here if needed
                 default:
-                    _Logger.Debug($"Received unhandled internal event type: {internalEvent.InternalType}");
                     break;
             }
 
@@ -195,5 +274,37 @@ namespace Tailgrab.Manager
 
         #endregion
 
+    }
+
+    internal class CachedStickerSpawn
+    {
+        public string UserId { get; set; }
+        public string InventoryId { get; set; }
+        public DateTime Timestamp { get; set; }
+        public string ItemUrl { get; set; }
+        public string InventoryType { get; set; }
+
+        public ImageEvaluation? EvaluationResult { get; set; } = null;
+
+        public CachedStickerSpawn(string userId, string inventoryId, string itemUrl, string inventoryType)
+        {
+            UserId = userId;
+            InventoryId = inventoryId;
+            ItemUrl = itemUrl;
+            InventoryType = inventoryType;
+            Timestamp = DateTime.UtcNow;
+        }
+    }
+
+    internal class CachedEvalSpawn
+    {
+        public ImageReference ProcessItem { get; init; }
+        public ImageEvaluation? ImageEvaluation { get; init; }
+
+        public CachedEvalSpawn(ImageReference processItem, ImageEvaluation? imageEvaluation)
+        {
+            ProcessItem = processItem;
+            ImageEvaluation = imageEvaluation;
+        }
     }
 }

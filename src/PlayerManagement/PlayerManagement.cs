@@ -10,6 +10,7 @@ using Tailgrab.Common;
 using Tailgrab.Events.Internal;
 using Tailgrab.Events.VRChat;
 using Tailgrab.LineHandler;
+using Tailgrab.Manager;
 using Tailgrab.Models;
 using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
@@ -785,7 +786,8 @@ namespace Tailgrab.PlayerManagement
                     $"<b>{player.DisplayName}</b> a VRChat Client LIFTUP Error.",
                     groupAlert));
 
-                SoundManager.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
+                SoundManager soundManager = _ServiceRegistry.GetSoundManager();
+                soundManager.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
 
                 return;
             }
