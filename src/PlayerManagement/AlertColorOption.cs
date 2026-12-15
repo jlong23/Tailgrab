@@ -1,5 +1,3 @@
-using System.Windows.Media;
-
 namespace Tailgrab.PlayerManagement
 {
     public class AlertColorOption

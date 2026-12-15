@@ -1,19 +1,38 @@
-using BuildSoft.VRChat.Osc;
-using BuildSoft.VRChat.Osc.Avatar;
 using NLog;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Net.Http;
+using Tailgrab.Clients.OSC;
 using Tailgrab.Common;
+using Tailgrab.Manager;
 
 
 namespace Tailgrab.Actions
 {
     public interface IAction
     {
-        void PerformAction();
+        void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry);
     }
 
+    public static class ActionDataFormater
+    {
+        static Logger logger = LogManager.GetCurrentClassLogger();
+
+        public static string FormatData(string text, Dictionary<string, string> actionData)
+        {      
+            logger.Debug($"Formatting data for text: '{text}' with actionData: {string.Join(", ", actionData.Select(kvp => $"{kvp.Key}={kvp.Value}"))}");
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+            foreach (var kvp in actionData)
+            {
+                text = text.Replace($"{{{kvp.Key}}}", kvp.Value);
+            }
+            return text;
+        }
+    }
 
     public class DelayAction : IAction
     {
@@ -27,7 +46,7 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction()
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (DelayMilliseconds <= 0)
             {
@@ -35,6 +54,11 @@ namespace Tailgrab.Actions
             }
 
             Thread.Sleep(DelayMilliseconds);
+        }
+
+        public override string ToString()
+        {
+            return $"DelayAction: Delay for : '{DelayMilliseconds}' milliseconds.";
         }
     }
 
@@ -54,7 +78,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added KeystrokesAction: Window Title: '{WindowTitle}' with Keys: {Keys}.");
         }
 
-        public void PerformAction()
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (WindowTitle == null || Keys == null)
             {
@@ -95,7 +119,7 @@ namespace Tailgrab.Actions
 
 
                 // Use SendInput with unicode characters for reliable keystroke delivery
-                System.Windows.Forms.SendKeys.SendWait(Keys);
+                System.Windows.Forms.SendKeys.SendWait(ActionDataFormater.FormatData(Keys, content));
             }
             catch (Exception ex)
             {
@@ -158,6 +182,11 @@ namespace Tailgrab.Actions
             }
 
             return result;
+        }
+
+        public override string ToString()
+        {
+            return $"KeystrokesAction: Window Title: '{WindowTitle}' with Keys: {Keys}.";
         }
 
         #region PInvoke
@@ -239,15 +268,15 @@ namespace Tailgrab.Actions
     {
         public Logger logger = LogManager.GetCurrentClassLogger();
 
-        private OscAvatarConfig? oscAvatarConfig = OscAvatarConfig.CreateAtCurrent();
-
         public string ParameterName { get; set; }
 
-        public OscType OscTypeValue { get; set; }
+        public VRChatOSCTypeEnum OscTypeValue { get; set; }
 
         public string Value { get; set; }
 
-        public OSCAction(string parameterName, OscType type, string value)
+        public ServiceRegistry? LocalSvcRegistry { get; set; }
+
+        public OSCAction(string parameterName, VRChatOSCTypeEnum type, string value)
         {
             ParameterName = parameterName;
             OscTypeValue = type;
@@ -257,37 +286,64 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction()
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
+
+            if (LocalSvcRegistry == null)
+            {
+                logger.Error("OSCAction: LocalSvcRegistry is null. Cannot perform OSC action.");
+                return;
+            }
+            
+            VRChatOSCChatbox chatbox = LocalSvcRegistry.GetVRChatOSCChatbox();
+
             var parameterName = ParameterName;
             var value = Value;
+
+
             if (string.IsNullOrEmpty(parameterName) || string.IsNullOrEmpty(value))
             {
                 return;
             }
 
+
             switch (OscTypeValue)
             {
-                case OscType.Bool:
+                case VRChatOSCTypeEnum.b:
                     if (bool.TryParse(value, out bool boolValue))
                     {
-                        OscParameter.SendValue(parameterName, boolValue);
+                        chatbox.SendValue(parameterName, boolValue);
                     }
                     break;
-                case OscType.Int:
+                case VRChatOSCTypeEnum.i:
                     if (int.TryParse(value, out int intValue))
                     {
-                        OscParameter.SendValue(parameterName, intValue);
+                        chatbox.SendValue(parameterName, intValue);
                     }
                     break;
-                case OscType.Float:
+                case VRChatOSCTypeEnum.f:
                     if (float.TryParse(value, out float floatValue))
                     {
-                        OscParameter.SendValue(parameterName, floatValue);
+                        chatbox.SendValue(parameterName, floatValue);
+                    }
+                    break;
+                default:
+                    string text = ActionDataFormater.FormatData(value, content);
+                    if (parameterName.StartsWith("/chatbox/input"))
+                    {
+                        chatbox.SendMessage(text);
+                    } else
+                    {
+                        chatbox.SendValue(parameterName, text);
                     }
                     break;
             }
         }
+
+        public override string ToString()
+        {
+            return $"OSCAction: Parameter: '{ParameterName}'; Type: {OscTypeValue}; Value: {Value}.";
+        }   
     }
 
     public class TTSAction : IAction
@@ -300,6 +356,8 @@ namespace Tailgrab.Actions
 
         public string Text { get; set; }
 
+        public ServiceRegistry? LocalSvcRegistry { get; set; }
+
         public TTSAction(string text, int volume, int rate)
         {
             Text = text;
@@ -310,31 +368,32 @@ namespace Tailgrab.Actions
 
         }
 
-        public void PerformAction()
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             if (string.IsNullOrEmpty(Text))
             {
                 return;
             }
-            // Create an instance of the synthesizer
-            //SpeechSynthesizer synthesizer = new SpeechSynthesizer();
 
-            // Configure the synthesizer (optional)
-            //synthesizer.Volume = Volume;
-            //synthesizer.Rate = Rate;
+            if(LocalSvcRegistry == null)
+            {
+                logger.Error("TTSAction: LocalSvcRegistry is null. Cannot perform TTS action.");
+                return;
+            }
 
-            // Convert text to speech
-            //synthesizer.Speak(Text);
-            logger.Info($"TTSAction: (Simulated) Speaking Text: '{Text}' with Volume: {Volume} and Rate: {Rate}.");
+            string textToSpeak = ActionDataFormater.FormatData(Text, content);
+            LocalSvcRegistry.SendTTSEvent(textToSpeak);
+        }
 
+        public override string ToString()
+        {
+            return $"TTSAction: Parameter: '{Text}'; Volume: {Volume}; Rate: {Rate}.";
         }
     }
 
     public class PlaySoundAction : IAction
     {
         public Logger logger = LogManager.GetCurrentClassLogger();
-
-        private OscAvatarConfig? oscAvatarConfig = OscAvatarConfig.CreateAtCurrent();
 
         public string soundFile { get; set; }
 
@@ -345,7 +404,7 @@ namespace Tailgrab.Actions
             logger.Info($"Added PlaySoundAction: SoundFile: '{soundFile}'.");
         }
 
-        public void PerformAction()
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
         {
             var soundFile = this.soundFile;
             if (string.IsNullOrEmpty(soundFile))
@@ -356,7 +415,135 @@ namespace Tailgrab.Actions
             // Play the sound file
             // (Implementation depends on the audio library you are using)
             logger.Info($"PlaySoundAction: Playing SoundFile: '{soundFile}'.");
-            SoundManager.PlaySound(soundFile);
+            SoundManager? soundManager = serviceRegistry.GetSoundManager();
+            soundManager?.PlaySound(soundFile);
+        }
+
+        public override string ToString()
+        {
+            return $"PlaySoundAction: SoundFile: '{soundFile}'.";
+        }
+    }
+
+    public class HTTPGetAction : IAction
+    {
+        public Logger logger = LogManager.GetCurrentClassLogger();
+
+        public string Url { get; set; }
+        public string? Cookies { get; set; }
+        public int Timeout { get; set; }
+
+        private static readonly HttpClient _httpClient = new HttpClient();
+
+        public HTTPGetAction(string url, string? cookies, int timeout)
+        {
+            Url = url;
+            Cookies = cookies;
+            Timeout = timeout;
+
+            logger.Info($"Added HTTPGetAction: Url: '{url}'; Timeout: {timeout}.");
+        }
+
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
+        {
+            var url = this.Url;
+            if (string.IsNullOrEmpty(url))
+            {
+                return;
+            }
+
+            string formatedUri = Uri.EscapeDataString(ActionDataFormater.FormatData(url, content));
+            logger.Info($"HTTPGetAction: Performing GET request to URL: '{formatedUri}'.");
+
+            // Perform the HTTP GET request
+            _httpClient.Timeout = TimeSpan.FromMilliseconds(Timeout);
+            _httpClient.DefaultRequestHeaders.Clear();
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", "TailGrabClient/1.0");
+            _httpClient.DefaultRequestHeaders.Add("Accept", "*/*");
+            _httpClient.DefaultRequestHeaders.Add("Connection", "keep-alive");
+            _httpClient.DefaultRequestHeaders.Add("Accept-Encoding", "gzip, deflate, br");
+            if (!string.IsNullOrEmpty(Cookies))
+            {
+               _httpClient.DefaultRequestHeaders.Add("Cookie", Cookies);
+            }
+            Task.Run(() => _httpClient.GetAsync(formatedUri).ContinueWith(responseTask =>
+            {
+                if (responseTask.IsCompletedSuccessfully)
+                {
+                    var response = responseTask.Result;
+                    logger.Info($"HTTPGetAction: Received response with status code: {response.StatusCode} for URL: '{formatedUri}'.");
+                }
+                else
+                {
+                    logger.Error(responseTask.Exception, $"HTTPGetAction: Error performing GET request to URL: '{formatedUri}'.");
+                }
+            }));
+        }
+
+        public override string ToString()
+        {
+            return $"HTTPGetAction: Url: '{Url}'; Timeout: {Timeout}.";
+        }
+    }
+
+    public class HTTPPostAction : IAction
+    {
+        public Logger logger = LogManager.GetCurrentClassLogger();
+
+        public string Url { get; set; }
+        public string? Cookies { get; set; }
+        public int Timeout { get; set; }
+
+        private static readonly HttpClient _httpClient = new HttpClient();
+
+        public HTTPPostAction(string url, string? cookies, int timeout)
+        {
+            Url = url;
+            Cookies = cookies;
+            Timeout = timeout;
+
+            logger.Info($"Added HTTPPostAction: Url: '{url}'; Timeout: {timeout}.");
+        }
+
+        public void PerformAction(Dictionary<string, string> content, ServiceRegistry serviceRegistry)
+        {
+            var url = this.Url;
+            if (string.IsNullOrEmpty(url))
+            {
+                return;
+            }
+
+            string formatedUri = Uri.EscapeDataString( ActionDataFormater.FormatData(url, content));
+            logger.Info($"HTTPPostAction: Performing POST request to URL: '{formatedUri}'.");
+
+            // Perform the HTTP POST request
+            _httpClient.Timeout = TimeSpan.FromMilliseconds(Timeout);
+            _httpClient.DefaultRequestHeaders.Clear();
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", "TailGrabClient/1.0");
+            _httpClient.DefaultRequestHeaders.Add("Accept", "*/*");
+            _httpClient.DefaultRequestHeaders.Add("Connection", "keep-alive");
+            _httpClient.DefaultRequestHeaders.Add("Accept-Encoding", "gzip, deflate, br");
+            if (!string.IsNullOrEmpty(Cookies))
+            {
+                _httpClient.DefaultRequestHeaders.Add("Cookie", Cookies);
+            }
+            Task.Run(() => _httpClient.PostAsync(formatedUri, new FormUrlEncodedContent(content)).ContinueWith(responseTask =>
+            {
+                if (responseTask.IsCompletedSuccessfully)
+                {
+                    var response = responseTask.Result;
+                    logger.Info($"HTTPPostAction: Received response with status code: {response.StatusCode} for URL: '{formatedUri}'.");
+                }
+                else
+                {
+                    logger.Error(responseTask.Exception, $"HTTPPostAction: Error performing POST request to URL: '{formatedUri}'.");
+                }
+            }));
+        }
+
+        public override string ToString()
+        {
+            return $"HTTPPostAction: Url: '{Url}'; Timeout: {Timeout}.";
         }
     }
 }

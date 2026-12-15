@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using Microsoft.AspNetCore.Http;
+using Newtonsoft.Json;
 using NLog;
 using OtpNet;
 using System.IO;
@@ -9,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Tailgrab.Clients.Ollama;
 using Tailgrab.Common;
+using Tailgrab.PlayerManagement.SetupWizard;
 using VRChat.API.Client;
 using VRChat.API.Model;
 
@@ -22,6 +24,8 @@ namespace Tailgrab.Clients.VRChat
         private const string APP_CONTACT = "jlong@rabbitearsvideoproduction.com";
         private static readonly string UserAgent = $"{APP_NAME}/{API_VERSION}";
         private static Logger logger = LogManager.GetCurrentClassLogger();
+        private string? _currentUserId = null;
+        private CurrentUser? _CurrentUser = null;
 
         private static string LoadVersion()
         {
@@ -37,13 +41,14 @@ namespace Tailgrab.Clients.VRChat
             {
                 LogManager.GetCurrentClassLogger().Warn($"Failed to load version from BuildVersion.txt: {ex.Message}");
             }
-            return "1.1.3"; // Fallback version
+            return "1.1.6"; // Fallback version
         }
 
         private IVRChat? _vrchat;
 
         #region Authentication
-        public async Task Initialize()
+        [STAThread]
+        public async Task<bool> Initialize()
         {
             string? username = ConfigStore.LoadSecret(CommonConst.Registry_VRChat_Web_UserName);
             string? password = ConfigStore.LoadSecret(CommonConst.Registry_VRChat_Web_Password);
@@ -52,11 +57,16 @@ namespace Tailgrab.Clients.VRChat
             // Persist cookies to disk (cookies.json) for reuse
             try
             {
+                if (SetupWizardHelper.IsFirstTimeSetup())
+                {
+                    // We won't start the VRChat client if this is the first time setup, as the user needs to enter credentials first.
+                    return true;
+                }
 
-                if (username is null || password is null || twoFactorSecret is null)
+                if ( username is null || password is null)
                 {
                     System.Windows.MessageBox.Show("VR Chat Web API Credentials are not set yet, use the Config / Secrets tab to update credenials and restart Tailgrab.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-                    return;
+                    return false;
                 }
 
                 if (LoginVRChat() && _vrchat != null)
@@ -64,33 +74,64 @@ namespace Tailgrab.Clients.VRChat
                     var response = await _vrchat.Authentication.GetCurrentUserAsync();
                     if (response != null && response is not null)
                     {
-                        if (response.RequiresTwoFactorAuth != null && response.RequiresTwoFactorAuth.Contains("emailOtp"))
-                        {
-                            logger.Warn("An verification code was sent to your email address!");
-                            logger.Warn("Prompt user for code: ");
+                        string responseType = response.ActualInstance.GetType().Name;
 
-                            string code = Microsoft.VisualBasic.Interaction.InputBox("Please enter EMail OTP code (6 digits)");
-                            var otpResponse = await _vrchat.Authentication.Verify2FAEmailCodeAsync(new TwoFactorEmailCode(code));
-                        }
-                        else if (response.RequiresTwoFactorAuth != null && response.RequiresTwoFactorAuth.Contains("totp"))
+                        if(responseType == "RequiresTwoFactorAuth")
                         {
-                            string code = string.Empty;
-                            if (string.IsNullOrEmpty(twoFactorSecret))
+                            RequiresTwoFactorAuth req = (RequiresTwoFactorAuth)response.ActualInstance;
+                            logger.Warn($"2FA is required for this account. Style : {string.Join(", ", req.VarRequiresTwoFactorAuth)}");
+
+                            if( req.VarRequiresTwoFactorAuth.Contains(TwoFactorAuthType.EmailOtp))
                             {
-                                logger.Error("2FA secret is not set, Prompting user for code.");
-                                code = Microsoft.VisualBasic.Interaction.InputBox("Please enter Authenitcator OTP code (6 digits)");
-                            } 
-                            else
-                            {
-                                var totp = new Totp(Base32Encoding.ToBytes(twoFactorSecret));
-                                code = totp.ComputeTotp();
+                                logger.Warn("An verification code was sent to your email address!");
+                                logger.Warn("Prompt user for code: ");
+                                string? code = NativeOtpDialog.PromptForOtpCode("Please enter Email OTP code (6 digits)");
+                                if (!string.IsNullOrEmpty(code))
+                                {
+                                    Verify2FAEmailCodeResult otpResponse = await _vrchat.Authentication.Verify2FAEmailCodeAsync(new TwoFactorEmailCode(code));
+                                    if( otpResponse.Verified)
+                                    {
+                                        logger.Info("2FA verification successful.");
+                                        response = await _vrchat.Authentication.GetCurrentUserAsync();
+                                    }
+                                    else
+                                    {
+                                        logger.Error("2FA verification failed.");
+                                        System.Windows.MessageBox.Show("2FA verification failed, please check your code and try again.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                                        return false;
+                                    }
+                                }
                             }
-
-                            var otpResponse = await _vrchat.Authentication.Verify2FAAsync(new TwoFactorAuthCode(code));
+                            else if (req.VarRequiresTwoFactorAuth.Contains(TwoFactorAuthType.Totp))
+                            {
+                                string code = string.Empty;
+                                if (string.IsNullOrEmpty(twoFactorSecret))
+                                {
+                                    logger.Error("2FA secret is not set, Prompting user for code.");
+                                    code = NativeOtpDialog.PromptForOtpCode("Please enter Authenticator OTP code (6 digits)") ?? string.Empty;
+                                }
+                                else
+                                {
+                                    var totp = new Totp(Base32Encoding.ToBytes(twoFactorSecret));
+                                    code = totp.ComputeTotp();
+                                }
+                                if (!string.IsNullOrEmpty(code))
+                                {
+                                    Verify2FAResult otpResponse = await _vrchat.Authentication.Verify2FAAsync(new TwoFactorAuthCode(code));
+                                    if( otpResponse.Verified)
+                                    {
+                                        logger.Info("2FA verification successful.");
+                                        response = await _vrchat.Authentication.GetCurrentUserAsync();
+                                    }
+                                    else
+                                    {
+                                        logger.Error("2FA verification failed.");
+                                        System.Windows.MessageBox.Show("2FA verification failed, please check your code and try again.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                                        return false;
+                                    }
+                                }
+                            }
                         }
-
-                        var currentUser = await _vrchat.Authentication.GetCurrentUserAsync();
-                        logger.Info($"Logged in as \"{currentUser.DisplayName}\"");
 
                         var cookies = _vrchat.GetCookies();
                         PersistCookies(cookies);
@@ -99,14 +140,45 @@ namespace Tailgrab.Clients.VRChat
                 {
                     logger.Warn("Unable to login to VRChat ");
                     System.Windows.MessageBox.Show("VR Chat Web API failed to log in, check the log file and restart Tailgrab.", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-                    return;
+                    return false;
                 }
+
+                //CurrentUserLoginResponse signedInResp = await _vrchat.Authentication.GetCurrentUserAsync();
+                //CurrentUser currentUser = (CurrentUser)signedInResp.ActualInstance;
+                //_Logger.Info($"Logged in as \"{currentUser.DisplayName}\"");
+                //if (currentUser.Id != null)
+                //{
+                //    _currentUserId = currentUser.Id;
+                //    _CurrentUser = currentUser;
+                //}
             }
             catch (Exception ex)
             {
+                // @TODO Ugly hack to test if we can get the user info, if we can then we are logged in and cookies are valid.
+                // User is Lt_Shadow of Furry Hideout
+                try
+                {
+                    var user = _vrchat?.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
+                    if (user !=null && user.Value != null)
+                    {
+                        var cookies = _vrchat?.GetCookies();
+                        if(cookies != null)
+                            PersistCookies(cookies);
+                        return true;
+                    }
+                }
+                catch (Exception ex2)
+                {
+                    logger.Error(ex2, $"Failed to Log Into VRC and to save cookies': {ex2.Message}");
+                }
+
                 logger.Error(ex, $"Failed to Log Into VRC and to save cookies': {ex.Message}");
                 System.Windows.MessageBox.Show($"Failed to Log Into VRChat Web API, check logs for details. Error: {ex.Message}", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                return false;
             }
+
+
+            return true;
         }
 
         private bool LoginVRChat()
@@ -154,8 +226,54 @@ namespace Tailgrab.Clients.VRChat
 
         #endregion
 
+        #region World Management
+        public World? GetWorldById(string worldId)
+        {
+            World? world = null;
+            try
+            {
+                if (_vrchat != null)
+                {
+                    world = _vrchat.Worlds.GetWorld(worldId);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error in GetWorldById for world '{worldId}': {ex.Message}");
+            }
 
-        #region Avatar
+            return world;
+        }
+
+        public async Task<World?> GetWorldInfo(string worldId)
+        {
+            try
+            {
+                if (_vrchat == null)
+                {
+                    logger.Error("VRChat client not initialized");
+                    return null;
+                }
+
+                World world = _vrchat.Worlds.GetWorld(worldId);
+                if (world == null)
+                {
+                    logger.Warn($"World with ID {worldId} not found.");
+                    return null;
+                }
+
+
+                return world;
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error getting world info for {worldId}: {ex.Message}");
+                return null;
+            }
+        }
+        #endregion
+
+        #region Avatar Management
         public List<AvatarModeration> GetAvatarModerations()
         {
             List<AvatarModeration> moderations = [];
@@ -183,22 +301,16 @@ namespace Tailgrab.Clients.VRChat
                     return false;
                 }
 
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
-
-                AvatarModerationItem rpt = new()
+                CreateAvatarModerationRequest request = new CreateAvatarModerationRequest
                 {
                     TargetAvatarId = avatarId,
-                    AvatarModerationType = "block"
+                    AvatarModerationType = AvatarModerationType.Block
                 };
 
-                HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{URI_VRC_BASE_API}/api/1/auth/user/avatarmoderations?targetAvatarId={avatarId}&avatarModerationType=block", rpt);
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from Block avatar {avatarId} globally: {responseContent}");
-                logger.Info($"Submitted Block avatar {avatarId} globally.");
-                response.EnsureSuccessStatusCode();
+                AvatarModerationCreated created = await _vrchat.Authentication.CreateGlobalAvatarModerationAsync(request);
 
-                return response.IsSuccessStatusCode;
+                logger.Info($"Submitted Block avatar {avatarId} globally.");
+                return created != null;
             }
             catch (Exception ex)
             {
@@ -218,16 +330,9 @@ namespace Tailgrab.Clients.VRChat
                     return false;
                 }
 
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
+                OkStatus2 status = _vrchat.Authentication.DeleteGlobalAvatarModeration(avatarId, AvatarModerationType.Block);
 
-                HttpResponseMessage response = await httpClient.DeleteAsync($"{URI_VRC_BASE_API}/api/1/auth/user/avatarmoderations?targetAvatarId={avatarId}&avatarModerationType=block");
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from Block avatar {avatarId} globally: {responseContent}");
-                logger.Info($"Submitted Un-Block avatar {avatarId} globally.");
-                response.EnsureSuccessStatusCode();
-
-                return response.IsSuccessStatusCode;
+                return status != null && status.OK is string;
             }
             catch (Exception ex)
             {
@@ -257,29 +362,6 @@ namespace Tailgrab.Clients.VRChat
             }
             return false;
         }
-        #endregion
-
-        #region World Management
-        public World? GetWorldById(string worldId)
-        {
-            World? world = null;
-            try
-            {
-                if (_vrchat != null)
-                {
-                    world = _vrchat.Worlds.GetWorld(worldId);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Error($"Error in GetWorldById for world '{worldId}': {ex.Message}");
-            }
-
-            return world;
-        }
-        #endregion
-
-        #region Avatar Management
         public Result<Avatar?> GetAvatarById(string avatarId)
         {
             Avatar? avatar = null;
@@ -306,7 +388,7 @@ namespace Tailgrab.Clients.VRChat
             {
                 if (_vrchat != null)
                 {
-                    avatars = _vrchat.Avatars.SearchAvatars(sort: SortOption.Order, order: OrderOption.Descending, userId: userId, tag: "avatargallery");
+                    avatars = _vrchat.Avatars.SearchAvatars(sort: SortOptionAvatar.Order, order: OrderOption.Descending, userId: userId, tag: "avatargallery");
                 }
             }
             catch (Exception ex)
@@ -316,9 +398,149 @@ namespace Tailgrab.Clients.VRChat
 
             return avatars;
         }
+
+        public string? GetAvatarSecurityFile(string securityId)
+        {
+            string baseUrl = $"https://api.vrchat.cloud/api/1/analysis/{securityId}";
+            HttpClient client = CreateHttpClientWithCookies();
+            HttpResponseMessage response = client.GetAsync(baseUrl).Result;
+            response.EnsureSuccessStatusCode();
+
+            return response.Content.ReadAsStringAsync().Result;
+        }
+
         #endregion
 
         #region Profile Management
+
+        internal Dictionary<string, VRChatUserProfileEntry> _userProfileCache = new();
+
+        internal int CacheUserTimeoutSeconds { get; set; } = 900; // Default cache timeout of 15 minutes
+
+        internal async Task<VRChatUserProfileEntry?> GetCachedUserProfileAsync(string userId)
+        {
+            bool valueInCache = _userProfileCache.TryGetValue(userId, out var cachedProfile);
+            if (valueInCache && cachedProfile != null)
+            {
+                // Refresh the cache if the entry is older than the timeout
+                if ((DateTime.UtcNow - cachedProfile.LastFetched).TotalSeconds > CacheUserTimeoutSeconds)
+                {
+                    logger.Debug($"Cached profile for user {userId} has expired, removing from cache.");
+                    _userProfileCache.Remove(userId);
+                }
+                else
+                {
+                    logger.Debug($"Returning cached profile for user {userId}.");
+                    return cachedProfile;
+                }
+            }
+
+            if (_vrchat == null)
+            {
+                logger.Error("VRChat client not initialized, cannot fetch user profile.");
+                return null;
+            }
+
+            User? user = null;
+            PublicProfile profile = _vrchat.Users.GetPublicProfile(userId);
+            List<LimitedUserGroups> userGroups = _vrchat.Users.GetUserGroups(userId);
+            VRChatUserProfileEntry? newProfileEntry = null;
+            if (userId == _currentUserId)
+            {
+                CurrentUser currentUser = _CurrentUser;
+                newProfileEntry = new VRChatUserProfileEntry
+                {
+                    UserId = userId,
+                    DisplayName = currentUser.DisplayName,
+                    Bio = profile.Bio,
+                    BioLinks = profile.BioLinks,
+                    StatusDescription = string.IsNullOrEmpty(currentUser.StatusDescription) ? string.Empty : currentUser.StatusDescription,
+                    Pronouns = profile.Pronouns,
+                    ProfileIconUrl = profile.IconUrl,
+                    ProfileBannerUrl = profile.BannerUrl,
+                    JoinDate = currentUser.DateJoined,
+                    IsFriend = true,
+                    IsFriendRequesting = currentUser.FriendRequestStatus != null,
+                    AgeVerified = profile.AgeVerified,
+                    AgeVerificationStatus = profile.AgeVerificationStatus,
+                    Tags = currentUser.Tags,
+                    GroupMemberships = userGroups,
+                    LastFetched = DateTime.UtcNow
+                };
+            }
+            else
+            {
+                UserResponse userResponse = _vrchat.Users.GetUser(userId);
+                if (userResponse != null
+                    && userResponse.ActualInstance != null
+                    && userResponse.ActualInstance.GetType() == typeof(User))
+                {
+                    user = (User)userResponse.ActualInstance;
+                    newProfileEntry = new VRChatUserProfileEntry
+                    {
+                        UserId = userId,
+                        DisplayName = user.DisplayName,
+                        Bio = profile.Bio,
+                        BioLinks = profile.BioLinks,
+                        StatusDescription = string.IsNullOrEmpty(user.StatusDescription) ? string.Empty : user.StatusDescription,
+                        Pronouns = profile.Pronouns,
+                        ProfileIconUrl = profile.IconUrl,
+                        ProfileBannerUrl = profile.BannerUrl,
+                        JoinDate = user.DateJoined,
+                        IsFriend = user.IsFriend,
+                        IsFriendRequesting = user.FriendRequestStatus != null,
+                        AgeVerified = profile.AgeVerified,
+                        AgeVerificationStatus = profile.AgeVerificationStatus,
+                        Tags = user.Tags,
+                        GroupMemberships = userGroups,
+                        LastFetched = DateTime.UtcNow
+                    };
+                }
+            }
+
+            if(newProfileEntry != null)
+            {
+                HttpClient client = new HttpClient();
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("TailGrab/1.0");
+                string bioText = profile.Bio ?? string.Empty;
+                if (newProfileEntry?.BioLinks != null)
+                {
+                    bioText += " " + string.Join(" ", newProfileEntry.BioLinks);
+                }
+                List<DiscordInviteResult> discordInvites = await DiscordGuildExtrator.FindAsync(bioText, client);
+
+                List<string> discordLinks = new List<string>();
+                foreach (DiscordInviteResult invite in discordInvites)
+                {
+                    logger.Debug($"Found Discord invite in user {userId} profile: {invite.InviteUrl}");
+                    string link = invite.InviteUrl + " - " + invite.Guild?.ToString();
+                    discordLinks.Add(link);
+                }
+                newProfileEntry?.DiscordLinks = discordLinks;
+
+                logger.Info($"Caching and Returning profile for user {userId}.");
+                if (newProfileEntry != null)
+                {
+                    _userProfileCache[userId] = newProfileEntry;
+                    return newProfileEntry;
+                }
+            }
+                
+            return null;
+        }
+
+        internal void ClearUserProfileCache()
+        {
+            foreach ( VRChatUserProfileEntry entry in _userProfileCache.Values)
+            {
+                if ((DateTime.UtcNow - entry.LastFetched).TotalSeconds > CacheUserTimeoutSeconds)
+                {
+                    logger.Debug($"Cached profile for user {entry.UserId} has expired, removing from cache.");
+                    _userProfileCache.Remove(entry.UserId);
+                }
+            }
+        }
+
         public User GetProfile(string userId)
         {
             User profile = new ();
@@ -327,6 +549,24 @@ namespace Tailgrab.Clients.VRChat
                 if (_vrchat != null)
                 {
                     profile = _vrchat.Users.GetUser(userId);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error fetching User Profile: {ex.Message}");
+            }
+
+            return profile;
+        }
+
+        public PublicProfile GetProfilePublic(string userId)
+        {
+            PublicProfile profile = new();
+            try
+            {
+                if (_vrchat != null)
+                {
+                    profile = _vrchat.Users.GetPublicProfile(userId);
                 }
             }
             catch (Exception ex)
@@ -354,10 +594,11 @@ namespace Tailgrab.Clients.VRChat
 
             return groups;
         }
+        #endregion
 
-        public async Task<VRChatInventoryItem?> GetUserInventoryItem(string userId, string itemId)
+        #region Inventory Management
+        public async Task<InventoryItem?> GetUserInventoryItem(string userId, string itemId)
         {
-            VRChatInventoryItem? item = null;
             try
             {
                 if (_vrchat == null)
@@ -366,28 +607,15 @@ namespace Tailgrab.Clients.VRChat
                     return null;
                 }
 
-                string url = $"{URI_VRC_BASE_API}/api/1/user/{userId}/inventory/{itemId}";
-
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
-
-                var response = await httpClient.GetAsync(url);
-                response.EnsureSuccessStatusCode();
-
-                var json = await response.Content.ReadAsStringAsync();
-                item = JsonConvert.DeserializeObject<VRChatInventoryItem>(json);
-
-                if (item != null)
-                {
-                    logger.Info($"Fetched inventory item: {item.Name} ({item.ItemType}) for user {userId}");
-                }
+                InventoryItem item = _vrchat.Inventory.GetUserInventoryItem(userId, itemId);
+                return item;
             }
             catch (Exception ex)
             {
                 logger.Error($"Error fetching inventory item {itemId} for user {userId}: {ex.Message}");
             }
 
-            return item;
+            return null;
         }
         #endregion
 
@@ -506,13 +734,13 @@ namespace Tailgrab.Clients.VRChat
         #region Print Management
         public Print? GetPrintInfo(string fileURL)
         {
-            Print? printInfo = null;
             try
             {
                 if (_vrchat != null)
                 {
-                    printInfo = _vrchat.Prints.GetPrint(fileURL);
+                    Print printInfo = _vrchat.Prints.GetPrint(fileURL);
                     logger.Info($"Fetched print info: {printInfo?.Id} by {printInfo?.AuthorName}");
+                    return printInfo;
                 }
             }
             catch (Exception ex)
@@ -520,7 +748,7 @@ namespace Tailgrab.Clients.VRChat
                 logger.Error($"Error fetching avatar: {ex.Message}");
             }
 
-            return printInfo;
+            return null;
         }
         #endregion
 
@@ -554,7 +782,9 @@ namespace Tailgrab.Clients.VRChat
                     return TGGroupMemberStatus.Unknown;
                 }
 
-                GroupLimitedMember membership = _vrchat.Groups.GetGroupMember(groupId, userId);
+                // Older version of the VRChat Library gave GroupLimitedMember
+                // GroupLimitedMember membership = _vrchat.Groups.GetGroupMember(groupId, userId);
+                GroupMember membership = _vrchat.Groups.GetGroupMember(groupId, userId);
                 logger.Info($"Checking group {groupId} member status for user {userId}");
 
                 if( membership != null && membership.MembershipStatus != null)
@@ -587,19 +817,15 @@ namespace Tailgrab.Clients.VRChat
                     return false;
                 }
 
-                UserIdPayload request = new UserIdPayload { UserId = userId };
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
+                BanGroupMemberRequest request = new BanGroupMemberRequest
+                {
+                    UserId = userId
+                };
 
-                // Submit the moderation report
-                HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{URI_VRC_BASE_API}/api/1/groups/{groupId}/bans", request);
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from submitting moderation report for content: {responseContent}");
+                GroupMember member = _vrchat.Groups.BanGroupMember(groupId, request);
                 logger.Info($"Banning user {userId} from group {groupId}");
-                response.EnsureSuccessStatusCode();
 
-                return response.IsSuccessStatusCode;
-
+                return member != null && member.MembershipStatus == GroupMemberStatus.Banned;
             }
             catch (Exception ex)
             {
@@ -648,18 +874,9 @@ namespace Tailgrab.Clients.VRChat
                     return false;
                 }   
 
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
+                SuccessFlag success = _vrchat.Authentication.DeleteModerationReport(rptId);
 
-                // Submit the moderation report
-                HttpResponseMessage response = await httpClient.DeleteAsync($"{URI_VRC_BASE_API}/api/1/moderationReports/{rptId}");
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from submitting moderation report for content {rptId}: {responseContent}");
-                logger.Info($"Submitted moderation report for content {rptId}\n{responseContent}");
-
-                response.EnsureSuccessStatusCode();
-                var settings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore };
-                return true;
+                return success != null && success.Success;
 
             }
             catch (Exception ex)
@@ -669,8 +886,7 @@ namespace Tailgrab.Clients.VRChat
             }
         }
 
-
-        internal async Task<ModerationReportResponse?> SubmitModerationReportAsync(ModerationReportPayload rpt)
+        internal async Task<ModerationReport?> SubmitModerationReportAsync(SubmitModerationReportRequest report)
         {
             try
             {
@@ -680,53 +896,40 @@ namespace Tailgrab.Clients.VRChat
                     return null;
                 }
 
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
+                ModerationReport reported = await _vrchat.Authentication.SubmitModerationReportAsync(report);
 
-                // Submit the moderation report
-                HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{URI_VRC_BASE_API}/api/1/moderationReports", rpt);
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from submitting moderation report for content {rpt.ContentId}: {responseContent}");
-                logger.Info($"Submitted moderation report for content {rpt.ContentId} with reason: {rpt.Reason}\n{responseContent}");
-
-                response.EnsureSuccessStatusCode();
-                var settings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore };
-                ModerationReportResponse? reportResponse = JsonConvert.DeserializeObject<ModerationReportResponse>(responseContent, settings);
-
-                return reportResponse;
+                return reported;
 
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Error Reporting image from URI: {rpt}");
+                logger.Error(ex, $"Error Reporting image from URI: {report}");
                 return null;
             }
         }
 
-        internal async Task<ModerationReportListResponse?> ListModerationReportAsync(int offset, bool isClosed)
+        internal async Task<PaginatedModerationReportList?> ListModerationReportAsync(int offset, bool isClosed)
         {
             try
             {
+                logger.Info($"Listing moderation reports with offset: {offset}, isClosed: {isClosed}");
+
                 if (_vrchat == null)
                 {
                     logger.Error("VRChat client not initialized");
                     return null;
                 }
 
-                // Create HTTP client with cookies
-                using HttpClient httpClient = CreateHttpClientWithCookies();
-
-                // Get the moderation reports
-                string closedRpt = string.Empty;
                 if( isClosed )
                 {
-                    closedRpt = "&status=closed";
+                    PaginatedModerationReportList reportList2 =
+                        await _vrchat.Authentication.GetModerationReportsAsync(offset: offset, status: isClosed ? "closed" : "open");
+
+                    return reportList2;
                 }
-                HttpResponseMessage response = await httpClient.GetAsync($"{URI_VRC_BASE_API}/api/1/moderationReports?offset={offset}{closedRpt}");
-                string responseContent = await response.Content.ReadAsStringAsync();
-                logger.Debug($"Response from listing moderation reports: {responseContent}");
-                var settings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore };
-                ModerationReportListResponse? reportList = JsonConvert.DeserializeObject<ModerationReportListResponse>(responseContent, settings);
+
+                PaginatedModerationReportList reportList =
+                        await _vrchat.Authentication.GetModerationReportsAsync(offset: offset);
 
                 return reportList;
 
@@ -736,6 +939,66 @@ namespace Tailgrab.Clients.VRChat
                 logger.Error(ex, $"Error Listing moderation reports with offset: {offset}");
                 return null;
             }
+        }
+
+        internal async Task<bool> PersonalModeration(string userId, PlayerModerationType type )
+        {
+            bool result = false;
+            if (_vrchat == null)
+            {
+                logger.Error("VRChat client not initialized");
+                return result;
+            }
+
+            try
+            {
+                ModerateUserRequest request = new ModerateUserRequest
+                {
+                    Moderated = userId,
+                    Type = type
+                };
+
+                UserModerationReq rpt = new()
+                {
+                    Moderated = userId,
+                    Type = type.ToString().ToLower()
+                };
+
+
+                HttpClient httpClient = CreateHttpClientWithCookies();
+                HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{URI_VRC_BASE_API}/api/1/auth/user/playermoderations", rpt );
+                string responseContent = await response.Content.ReadAsStringAsync();
+                logger.Info($"Submitted Personal Moderation request for user {userId} with type {type}. Status code: {response.StatusCode}");
+                logger.Info($"Request content: {JsonConvert.SerializeObject(request)}");
+                logger.Info($"Response content: {responseContent}");
+                if ( response.IsSuccessStatusCode)
+                {
+                    try
+                    {
+                        UserModerationResponse? moderation = await response.Content.ReadFromJsonAsync<UserModerationResponse>();
+                        result = moderation != null && moderation.SourceUserId == userId;
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Error(ex, $"Error deserializing moderation response for user {userId}: {ex.Message}");
+                    }
+                    result = true;
+                }
+                else
+                {
+                    logger.Error($"Failed to moderate user {userId}. Status code: {response.StatusCode}");
+                    result = false;
+                }
+
+                //PlayerModeration moderation = _vrchat.Moderations.ModerateUser( request );
+                //result = moderation != null && moderation.SourceUserId == userId;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"Error Personal Moderation for user: {userId}");
+            }
+
+            return result;
         }
         #endregion
 
@@ -769,6 +1032,37 @@ namespace Tailgrab.Clients.VRChat
                 return null;
             }
         }
+        #endregion
+
+        #region Props
+
+        public async Task<PropsResponse?> GetPropById(string propId)
+        {
+            try
+            {
+                if (_vrchat == null)
+                {
+                    logger.Error("VRChat client not initialized");
+                    return null;
+                }
+
+                //Prop prop = _vrchat.Props.GetProp(propId);
+                //return prop;
+
+                HttpClient httpClient = CreateHttpClientWithCookies();
+                HttpResponseMessage response = await httpClient.GetAsync($"{URI_VRC_BASE_API}/api/1/props/{propId}");
+                response.EnsureSuccessStatusCode();
+                string responseContent = await response.Content.ReadAsStringAsync();
+                var propResponse = JsonConvert.DeserializeObject<PropsResponse>(responseContent);
+                return propResponse;
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error fetching prop by ID {propId}: {ex.Message}");
+                return null;
+            }
+        }
+
         #endregion
 
         #region Cookie Persistence
@@ -807,6 +1101,24 @@ namespace Tailgrab.Clients.VRChat
             }
         }
 
+        public void DeleteCookies()
+        {
+            string filePath = Path.Combine(CommonConst.APPLICATION_LOCAL_DATA_PATH, "cookies.json");
+
+            if (!System.IO.File.Exists(filePath))
+                return;
+
+
+            try
+            {
+                System.IO.File.Delete(filePath);
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Failed to delete cookies: {ex.Message}");
+            }
+        }
+
         private static void PersistCookies(List<Cookie> cookies)
         {
             string filePath = Path.Combine(CommonConst.APPLICATION_LOCAL_DATA_PATH, "cookies.json");
@@ -839,6 +1151,34 @@ namespace Tailgrab.Clients.VRChat
 
             return httpClient;
         }
+        #endregion
+
+        #region Public Response Types
+
+        ///
+        /// <summary>PropResponse: Cause the current VRC Community API is broken around Props.</summary>
+        /// 
+        public class PropsResponse
+        {
+            [JsonProperty("id")]
+            public string PropId { get; set; } = string.Empty;
+            
+            [JsonProperty("authorId")]
+            public string AuthorId { get; set; } = string.Empty;
+
+            [JsonProperty("authorName")]
+            public string AuthorName { get; set; } = string.Empty;
+            
+            [JsonProperty("name")]
+            public string Name { get; set; } = string.Empty;
+
+            [JsonProperty("description")]
+            public string Description { get; set; } = string.Empty;
+
+            [JsonProperty("thumbnailImageUrl")]
+            public string ThumbnailImageUrl { get; set; } = string.Empty;
+        }
+
         #endregion
 
         #region Non Public Helper Types
@@ -885,242 +1225,6 @@ namespace Tailgrab.Clients.VRChat
         #endregion
 
         #region Non Public JSON Serializable Types
-        public class AvatarModerationItem
-        {
-            [JsonProperty("avatarModerationType")]
-            public string AvatarModerationType { get; set; } = "block";
-
-            [JsonProperty("targetAvatarId")]
-            public string TargetAvatarId { get; set; } = string.Empty;
-        }
-
-        public class VRChatInventoryItem
-        {
-            [JsonProperty("id")]
-            public string Id { get; set; } = string.Empty;
-
-            [JsonProperty("name")]
-            public string Name { get; set; } = string.Empty;
-
-            [JsonProperty("description")]
-            public string Description { get; set; } = string.Empty;
-
-            [JsonProperty("itemType")]
-            public string ItemType { get; set; } = string.Empty;
-
-            [JsonProperty("itemTypeLabel")]
-            public string ItemTypeLabel { get; set; } = string.Empty;
-
-            [JsonProperty("imageUrl")]
-            public string ImageUrl { get; set; } = string.Empty;
-
-            [JsonProperty("holderId")]
-            public string HolderId { get; set; } = string.Empty;
-
-            [JsonProperty("ancestor")]
-            public string Ancestor { get; set; } = string.Empty;
-
-            [JsonProperty("ancestorHolderId")]
-            public string AncestorHolderId { get; set; } = string.Empty;
-
-            [JsonProperty("firstAncestor")]
-            public string FirstAncestor { get; set; } = string.Empty;
-
-            [JsonProperty("firstAncestorHolderId")]
-            public string FirstAncestorHolderId { get; set; } = string.Empty;
-
-            [JsonProperty("collections")]
-            public List<string> Collections { get; set; } = [];
-
-            [JsonProperty("created_at")]
-            public DateTime CreatedAt { get; set; }
-
-            [JsonProperty("updated_at")]
-            public DateTime UpdatedAt { get; set; }
-
-            [JsonProperty("template_created_at")]
-            public DateTime TemplateCreatedAt { get; set; }
-
-            [JsonProperty("template_updated_at")]
-            public DateTime TemplateUpdatedAt { get; set; }
-
-            [JsonProperty("defaultAttributes")]
-            public Dictionary<string, object> DefaultAttributes { get; set; } = [];
-
-            [JsonProperty("userAttributes")]
-            public Dictionary<string, object> UserAttributes { get; set; } = [];
-
-            [JsonProperty("equipSlot")]
-            public string EquipSlot { get; set; } = string.Empty;
-
-            [JsonProperty("equipSlots")]
-            public List<string> EquipSlots { get; set; } = [];
-
-            [JsonProperty("expiryDate")]
-            public DateTime? ExpiryDate { get; set; }
-
-            [JsonProperty("flags")]
-            public List<string> Flags { get; set; } = [];
-
-            [JsonProperty("isArchived")]
-            public bool IsArchived { get; set; }
-
-            [JsonProperty("isSeen")]
-            public bool IsSeen { get; set; }
-
-            [JsonProperty("metadata")]
-            public InventoryItemMetadata? Metadata { get; set; }
-
-            [JsonProperty("quantifiable")]
-            public bool Quantifiable { get; set; }
-
-            [JsonProperty("tags")]
-            public List<string> Tags { get; set; } = [];
-
-            [JsonProperty("templateId")]
-            public string TemplateId { get; set; } = string.Empty;
-
-            [JsonProperty("validateUserAttributes")]
-            public bool ValidateUserAttributes { get; set; }
-
-            public override string ToString()
-            {
-                return $"VRChatInventoryItem(Id={Id}, Name={Name}, ItemType={ItemType}, ImageUrl={ImageUrl}, HolderId={HolderId}, Metadata={Metadata})";
-            }
-        }
-
-        public class InventoryItemMetadata
-        {
-            [JsonProperty("animated")]
-            public bool Animated { get; set; }
-
-            [JsonProperty("animationStyle")]
-            public string AnimationStyle { get; set; } = string.Empty;
-
-            [JsonProperty("fileId")]
-            public string FileId { get; set; } = string.Empty;
-
-            [JsonProperty("imageUrl")]
-            public string ImageUrl { get; set; } = string.Empty;
-
-            [JsonProperty("maskTag")]
-            public string MaskTag { get; set; } = string.Empty;
-
-            public override string ToString()
-            {
-                return $"InventoryItemMetadata(Animated={Animated}, AnimationStyle={AnimationStyle}, FileId={FileId}, ImageUrl={ImageUrl}, MaskTag={MaskTag})";
-            }
-        }
-
-        public class ModerationReportPayload
-        {
-            [JsonProperty("type")]
-            public string Type { get; set; } = string.Empty;
-
-            [JsonProperty("category")]
-            public string Category { get; set; } = string.Empty;
-
-            [JsonProperty("reason")]
-            public string Reason { get; set; } = string.Empty;
-
-            [JsonProperty("contentId")]
-            public string ContentId { get; set; } = string.Empty;
-
-            [JsonProperty("description")]
-            public string Description { get; set; } = string.Empty;
-
-            [JsonProperty("details")]
-            public List<ModerationReportDetails> Details { get; set; } = [];
-        }
-
-        public class ModerationReportDetails
-        {
-            [JsonProperty("instanceType")]
-            public string InstanceType { get; set; } = string.Empty;
-
-            [JsonProperty("instanceAgeGated")]
-            public bool InstanceAgeGated { get; set; }
-
-            [JsonProperty("userInSameInstance")]
-            public bool UserInSameInstance { get; set; } = true;
-
-            [JsonProperty("holderId")]
-            public string HolderId { get; set; } = string.Empty;
-        }
-
-        public class ModerationReportResponse
-        {
-            [JsonProperty("category")]
-            public string Category { get; set; } = string.Empty;
-            [JsonProperty("contentId")]
-            public string ContentId { get; set; } = string.Empty;
-            [JsonProperty("contentName")]
-            public string ContentName { get; set; } = string.Empty;
-            [JsonProperty("contentThumbnailImageUrl")]
-            public string ContentThumbnailImageUrl { get; set; } = string.Empty;
-            [JsonProperty("description")]
-            public string Description { get; set; } = string.Empty;
-            [JsonProperty("evidenceRequired")]
-            public bool EvidenceRequired { get; set; } = false;
-            [JsonProperty("id")]
-            public string Id { get; set; } = string.Empty;
-            [JsonProperty("reson")] 
-            public string Reason { get; set; } = string.Empty;
-            [JsonProperty("supportRequired")]
-            public bool SupportRequired { get; set; } = false;
-            [JsonProperty("type")]
-            public string Type { get; set; } = string.Empty;    
-        }
-
-        public class ModerationReportListResponse
-        {
-            [JsonProperty("hasNext")]
-            public bool HasNext { get; set; }
-
-            [JsonProperty("results")]
-            public List<ModerationReportResponse> Results { get; set; } = new List<ModerationReportResponse>();
-            [JsonProperty("totalCount")]
-            public int TotalCount { get; set; } = 0;
-        }
-
-        public class PrintInfo
-        {
-            [JsonProperty("authorId")]
-            public string AuthorId { get; set; } = string.Empty;
-            [JsonProperty("authorName")]
-            public string AuthorName { get; set; } = string.Empty;
-            [JsonProperty("id")]
-            public string Id { get; set; } = string.Empty;
-            [JsonProperty("createdAt")]
-            public string CreatedAt { get; set; } = string.Empty;
-            [JsonProperty("note")]
-            public string Note { get; set; } = string.Empty;
-            [JsonProperty("ownerId")]
-            public string OwnerId { get; set; } = string.Empty;
-            [JsonProperty("timestamp")]
-            public string Timestamp { get; set; } = string.Empty;
-            [JsonProperty("worldId")]
-            public string WorldId { get; set; } = string.Empty;
-            [JsonProperty("worldName")]
-            public string WorldName { get; set; } = string.Empty;
-            [JsonProperty("files")]
-            public PrintFileInfo FileInfo { get; set; } = new PrintFileInfo();
-        }
-
-        public class PrintFileInfo
-        {
-            [JsonProperty("fileId")]
-            public string FileId { get; set; } = string.Empty;
-            [JsonProperty("image")]
-            public string ImageUrl { get; set; } = string.Empty;
-        }
-
-        public class UserIdPayload
-        {
-            [JsonProperty("userId")]
-            public string UserId { get; set; } = string.Empty;
-        }   
-
         public enum TGGroupMemberStatus
         {
             Unknown,
@@ -1135,6 +1239,86 @@ namespace Tailgrab.Clients.VRChat
             public Exception? Exception { get; set; }
             public bool HasException => Exception != null;
 
+        }
+
+        public class UserModerationReq
+        {
+            [JsonProperty("type")]
+            public string Type { get; set; } = "block";
+
+            [JsonProperty("moderated")]
+            public string Moderated { get; set; } = string.Empty;
+        }
+
+        public class UserModerationResponse
+        {
+            [JsonProperty("created")]
+            public DateTime Created { get; set; }
+
+            [JsonProperty("id")]
+            public string Id { get; set; } = string.Empty;
+
+            [JsonProperty("sourceDisplayName")]
+            public string SourceDisplayName { get; set; } = string.Empty;
+
+            [JsonProperty("sourceUserId")]
+            public string SourceUserId { get; set; } = string.Empty;
+
+            [JsonProperty("targetDisplayName")]
+            public string TargetDisplayName { get; set; } = string.Empty;
+
+            [JsonProperty("targetUserId")]
+            public string TargetUserId { get; set; } = string.Empty;
+
+            [JsonProperty("type")]
+            public string Type { get; set; } = string.Empty;
+        }
+
+        #endregion
+
+        #region Cached Data Structures
+        public class VRChatUserProfileEntry
+        {
+            public string UserId { get; set; } = string.Empty;
+            public string DisplayName { get; set; } = string.Empty;
+            public string Bio { get; set; } = string.Empty;
+            public List<string> BioLinks { get; set; } = new List<string>();
+            public List<string> DiscordLinks { get; set; } = new List<string>();
+            public string StatusDescription { get; set; } = string.Empty;
+            public string Pronouns { get; set; } = string.Empty;
+            public string ProfileIconUrl { get; set; } = string.Empty;
+            public string ProfileBannerUrl { get; set; } = string.Empty;
+            public DateOnly JoinDate { get; set; }
+            public bool IsFriend { get; set; } = false;
+            public bool IsFriendRequesting { get; set; } = false;
+            public bool AgeVerified { get; set; } = false;
+            public AgeVerificationStatus? AgeVerificationStatus { get; set; }
+            public List<LimitedUserGroups> GroupMemberships { get; set; } = new List<LimitedUserGroups>();
+            public List<string> Tags { get; set; } = new List<string>();
+            public DateTime LastFetched { get; set; } = DateTime.UtcNow;
+
+            public string TrustClassString
+            {
+                get
+                {
+                    return TrustClassEnumMapper.MapTagsToString(Tags, AgeVerified, AgeVerificationStatus?.ToString() ?? string.Empty);
+                }
+            }
+
+            public string ProfileTextFormated
+            {
+                get
+                {
+                    return $"DisplayName: {DisplayName}\n" +
+                           $"StatusDesc: {StatusDescription}\n" +
+                           $"Pronouns: {Pronouns}\n" +
+                           $"UserTrust : {TrustClassEnumMapper.MapTagsToString(Tags, AgeVerified, AgeVerificationStatus?.ToString() ?? string.Empty)}\n" +
+                           $"UserAgeVerified: {AgeVerified}\n" +
+                           $"BioLinks: {string.Join("\n", BioLinks)}\n" +
+                           $"DiscordLinks: {string.Join("\n", DiscordLinks)}\n" +
+                           $"ProfileBio: {Bio}\n";
+                }
+            }
         }
         #endregion
     }

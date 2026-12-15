@@ -1,8 +1,5 @@
 using Microsoft.Win32;
 using NLog;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace Tailgrab.Common
 {
@@ -194,6 +191,35 @@ namespace Tailgrab.Common
 
             // Fallback to string comparison if parsing fails
             return string.Compare(version1, version2, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void DeleteTailgrabRegistrySettings()
+        {
+            try
+            {
+                // Remove the Tailgrab subtree from HKCU\Software\DeviousFox
+                using var baseKey = Registry.CurrentUser.OpenSubKey("Software\\DeviousFox", writable: true);
+                if (baseKey != null)
+                {
+                    try
+                    {
+                        baseKey.DeleteSubKeyTree("Tailgrab", false);
+                        logger.Info("Application registry settings cleared from HKCU\\Software\\DeviousFox\\Tailgrab");
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Warn(ex, "Failed to delete Tailgrab registry subtree");
+                    }
+                }
+                else
+                {
+                    logger.Info("No registry settings found to clear.");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Failed while attempting to clear registry settings");
+            }
         }
 
         /// <summary>

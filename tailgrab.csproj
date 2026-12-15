@@ -66,23 +66,27 @@
 
   <ItemGroup>
 	<PackageReference Include="ConcurrentPriorityQueue" Version="3.0.0" />
-	<PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.2" />
-	<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.2">
+	<PackageReference Include="EPPlus" Version="8.7.2" />
+	<PackageReference Include="FFMpegCore" Version="5.5.0" />
+	<PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+	<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
 	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 	  <PrivateAssets>all</PrivateAssets>
 	</PackageReference>
-	<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.2" />
-	<PackageReference Include="NLog.Web.AspNetCore" Version="6.1.0" />
-	<PackageReference Include="OllamaSharp" Version="5.4.16" />
+	<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.13" />
+	<PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
+	<PackageReference Include="NAudio" Version="3.2.0" />
+	<PackageReference Include="NLog.Web.AspNetCore" Version="6.2.2" />
+	<PackageReference Include="obs-websocket-dotnet" Version="5.7.0" />
+	<PackageReference Include="OllamaSharp" Version="5.5.0" />
 	<PackageReference Include="Otp.NET" Version="1.4.1" />
-	<PackageReference Include="JsonSubTypes" Version="2.0.1" />
+	<PackageReference Include="JsonSubTypes" Version="2.2.0" />
 	<PackageReference Include="Newtonsoft.Json" Version="13.0.5-beta1" />
-	<PackageReference Include="Polly" Version="8.6.5" />
-	<PackageReference Include="SQLite" Version="3.13.0" />
+	<PackageReference Include="Polly" Version="8.8.0" />
+	<PackageReference Include="SQLite" Version="3.54.0" />
 	<!-- Override vulnerable transitive dependency SQLitePCLRaw.lib.e_sqlite3 2.1.11 with fixed version -->
-	<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
-	<PackageReference Include="System.Speech" Version="10.0.2" />
-	<PackageReference Include="VRCOscLib" Version="1.6.0" />
+	<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+	<PackageReference Include="System.Speech" Version="10.0.13" />
 	<MySourceFiles Include="src\config.json" />
 	<MySourceFiles Include="src\NLog.config" />
 	<MySourceFiles Include="src\pen-network-id.csv" />
@@ -90,6 +94,9 @@
   </ItemGroup>
 
 	<ItemGroup>
+		<Reference Include="CoreOSC">
+		  <HintPath>libs\CoreOSC.dll</HintPath>
+		</Reference>
 		<Reference Include="VRChat.API">
 			<HintPath>libs/VRChat.API.dll</HintPath>
 		</Reference>
@@ -124,6 +131,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Tailgrab.Tests\**" />
+    <EmbeddedResource Remove="Tailgrab.Tests\**" />
+    <None Remove="Tailgrab.Tests\**" />
+    <Page Remove="Tailgrab.Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Remove="HtmlTemplates\VTK_Template.html" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="src\Resources\tailgrab.ico">
 		<CopyToOutputDirectory>PreserverNewest</CopyToOutputDirectory>
 		<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -132,7 +150,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Tailgrab.Tests\Tailgrab.Tests.csproj" />
+    <EmbeddedResource Include="HtmlTemplates\Image_Template.html" />
+    <EmbeddedResource Include="HtmlTemplates\BanKickWarn_Template.html" />
+    <EmbeddedResource Include="HtmlTemplates\VTK_Template.html" />
   </ItemGroup>
 
   <ItemGroup>

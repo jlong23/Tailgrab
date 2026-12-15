@@ -2,27 +2,42 @@ using NLog;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Tailgrab.Clients.Github;
+using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.Ollama;
+using Tailgrab.Clients.OSC;
 using Tailgrab.Clients.VRChat;
 using Tailgrab.Common;
+using Tailgrab.Configuration;
+using Tailgrab.LineHandler;
+using Tailgrab.Manager;
 using Tailgrab.Models;
+using Tailgrab.PlayerManagement.SetupWizard;
+using Tailgrab.PlayerManagement.Views;
 using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.PlayerManagement
 {
+
+    public static class TailgrabPanelConst
+    {
+        public const int ZINDEX_LEVEL_NORMAL = 0;
+        public const int ZINDEX_LEVEL_OVERLAY = 1000;
+        public const int ZINDEX_LEVEL_REPORT_OVERLAY = 1010;
+        public const int ZINDEX_LEVEL_MESSAGE_OVERLAY = 1050;
+    }
+
     public partial class TailgrabPanel : Window, IDisposable, INotifyPropertyChanged
     {
         public const int CONST_CONFIG_TAB_INDEX = 5;
-        public const int CONST_BAN_MGMT_TAB_INDEX = 10;
-
+        public const int CONST_BAN_MGMT_TAB_INDEX = 9;
 
         public static readonly Logger logger = LogManager.GetCurrentClassLogger();
 
@@ -53,6 +68,7 @@ namespace Tailgrab.PlayerManagement
         public ICollectionView EmojiView { get; }
         public ICollectionView OpenLogsView { get; }
 
+        public event EventHandler<PlayerSelectedEventArgs>? PlayerSelected;
 
         private PlayerViewModel? _selectedActive;
         public PlayerViewModel? SelectedActive
@@ -60,10 +76,17 @@ namespace Tailgrab.PlayerManagement
             get => _selectedActive;
             set
             {
-                if (_selectedActive != value)
+                if (_selectedActive != value && value != null)
                 {
+                    PlayerManager.ClearSelectedUser();
+                    PlayerManager.SelectedUser(value.UserId);
                     _selectedActive = value;
                     OnPropertyChanged(nameof(SelectedActive));
+                    Player? p = PlayerManager.GetPlayerByUserId(value.UserId);
+                    if ( PlayerSelected != null && p != null)
+                    {
+                        PlayerSelected?.Invoke(null, new PlayerSelectedEventArgs(PlayerSelectedEventArgs.ChangeType.Selected, p));
+                    }
                 }
             }
         }
@@ -167,13 +190,96 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        public List<KeyValuePair<string, AlertTypeEnum>> AlertTypeOptions { get; } =
-        [
-            new KeyValuePair<string, AlertTypeEnum>("None", AlertTypeEnum.None),
-            new KeyValuePair<string, AlertTypeEnum>("Watch", AlertTypeEnum.Watch),
-            new KeyValuePair<string, AlertTypeEnum>("Nuisance", AlertTypeEnum.Nuisance),
-            new KeyValuePair<string, AlertTypeEnum>("Crasher", AlertTypeEnum.Crasher)
-        ];
+        private string _OverlayMessageTitle = string.Empty;
+        public string OverlayMessageTitle {
+            get => _OverlayMessageTitle;
+            set
+            {
+                if (_OverlayMessageTitle != value)
+                {
+                    _OverlayMessageTitle = value;
+                    OnPropertyChanged(nameof(OverlayMessageTitle));
+                }
+            }
+        }
+
+        private string _OverlayMessageBody = string.Empty;
+        public string OverlayMessageBody {
+            get => _OverlayMessageBody;
+            set
+            {
+                if (_OverlayMessageBody != value)
+                {
+                    _OverlayMessageBody = value;
+                    OnPropertyChanged(nameof(OverlayMessageBody));
+                }
+            }
+        }
+
+        private string _OverlayMessageOkCancelTitle = string.Empty;
+        public string OverlayMessageOkCancelTitle {
+            get => _OverlayMessageOkCancelTitle;
+            set
+            {
+                if (_OverlayMessageOkCancelTitle != value)
+                {
+                    _OverlayMessageOkCancelTitle = value;
+                    OnPropertyChanged(nameof(OverlayMessageOkCancelTitle));
+                }
+            }
+        }
+
+        private string _OverlayMessageOkCancelBody = string.Empty;
+        public string OverlayMessageOkCancelBody {
+            get => _OverlayMessageOkCancelBody;
+            set
+            {
+                if (_OverlayMessageOkCancelBody != value)
+                {
+                    _OverlayMessageOkCancelBody = value;
+                    OnPropertyChanged(nameof(OverlayMessageOkCancelBody));
+                }
+            }
+        }
+
+        private Action<MessageBoxResult>? _OverlayMessageOkCancelResultAction = null;
+        public Action<MessageBoxResult>? OverlayMessageOkCancelResultAction
+        {
+            get => _OverlayMessageOkCancelResultAction;
+            set => _OverlayMessageOkCancelResultAction = value;
+        }
+
+        private TaskCompletionSource<MessageBoxResult>? _OverlayMessageOkCancelTaskCompletionSource = null;
+
+        private MessageBoxButton _OverlayMessageOkCancelButtonType = MessageBoxButton.OKCancel;
+        public MessageBoxButton OverlayMessageOkCancelButtonType
+        {
+            get => _OverlayMessageOkCancelButtonType;
+            set
+            {
+                if (_OverlayMessageOkCancelButtonType != value)
+                {
+                    _OverlayMessageOkCancelButtonType = value;
+                    OnPropertyChanged(nameof(OverlayMessageOkCancelButtonType));
+                }
+            }
+        }
+
+        private MessageBoxImage _OverlayMessageOkCancelImageType = MessageBoxImage.None;
+        public MessageBoxImage OverlayMessageOkCancelImageType
+        {
+            get => _OverlayMessageOkCancelImageType;
+            set
+            {
+                if (_OverlayMessageOkCancelImageType != value)
+                {
+                    _OverlayMessageOkCancelImageType = value;
+                    OnPropertyChanged(nameof(OverlayMessageOkCancelImageType));
+                }
+            }
+        }
+
+        public List<AlertTypeOption> AlertTypeOptions { get; } = AlertTypeEnumMapper.AlertTypeOptions();
 
         private ObservableCollection<AlertColorOption> _alertColorOptions = [];
         public ObservableCollection<AlertColorOption> AlertColorOptions 
@@ -186,7 +292,7 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        public List<KeyValuePair<string, string>> AlertSoundOptions { get; set; } = [];
+        public List<AlertSoundOption> AlertSoundOptions { get; set; } = [];
 
         private List<KeyValuePair<string, string>> _ollamaModelOptions = [];
         public List<KeyValuePair<string, string>> OllamaModelOptions
@@ -224,6 +330,22 @@ namespace Tailgrab.PlayerManagement
             new ReportReasonItem("Other", "other")
         ];
 
+        public List<ReportReasonItem> AvatarReportReasonsOptions =
+        [
+            new ReportReasonItem("Sexual Content", "sexual"),
+            new ReportReasonItem("Harassment or Bullying", "harassing"),
+            new ReportReasonItem("Hateful and Discriminatory Content", "hateful"),
+            new ReportReasonItem("Violence or Gore", "gore"),
+            new ReportReasonItem("Suicide and Self-Harm", "suicide"),
+            new ReportReasonItem("Integrity and Authenticity", "integrity"),
+            new ReportReasonItem("Child Exploitation and abuse", "child"),
+            new ReportReasonItem("Copyright", "copyright"),
+            new ReportReasonItem("Something Else", "other")
+        ];
+
+
+        #region TAB - Color Classes - Highlight class color properties with backing fields
+        // Selected color options for ComboBoxes
         // Color options for selection
         public List<ColorOption> ColorOptions { get; } =
         [
@@ -340,6 +462,20 @@ namespace Tailgrab.PlayerManagement
             set { _Class04Foreground = value; OnPropertyChanged(nameof(Class04Foreground)); }
         }
 
+        private System.Windows.Media.Brush _StaffBackground = null!;
+        public System.Windows.Media.Brush StaffBackground
+        {
+            get => _StaffBackground;
+            set { _StaffBackground = value; OnPropertyChanged(nameof(StaffBackground)); }
+        }
+
+        private System.Windows.Media.Brush _StaffForeground = null!;
+        public System.Windows.Media.Brush StaffForeground
+        {
+            get => _StaffForeground;
+            set { _StaffForeground = value; OnPropertyChanged(nameof(StaffForeground)); }
+        }
+
         private System.Windows.Media.Brush _selectedBackground = null!;
         public System.Windows.Media.Brush SelectedBackground
         {
@@ -368,7 +504,6 @@ namespace Tailgrab.PlayerManagement
             set { _mouseOverForeground = value; OnPropertyChanged(nameof(MouseOverForeground)); }
         }
 
-        // Selected color options for ComboBoxes
         private ColorOption? _selectedNormalBackground;
         public ColorOption? SelectedNormalBackground
         {
@@ -501,6 +636,30 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private ColorOption? _selectedStaffBackground;
+        public ColorOption? SelectedStaffBackground
+        {
+            get => _selectedStaffBackground;
+            set
+            {
+                _selectedStaffBackground = value;
+                if (value != null) StaffBackground = value.Brush;
+                OnPropertyChanged(nameof(SelectedStaffBackground));
+            }
+        }
+
+        private ColorOption? _selectedStaffForeground;
+        public ColorOption? SelectedStaffForeground
+        {
+            get => _selectedStaffForeground;
+            set
+            {
+                _selectedStaffForeground = value;
+                if (value != null) StaffForeground = value.Brush;
+                OnPropertyChanged(nameof(SelectedStaffForeground));
+            }
+        }
+
         private ColorOption? _selectedClass04Foreground;
         public ColorOption? SelectedClass04Foreground
         {
@@ -537,11 +696,726 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void LoadHighlightColors()
+        {
+            try
+            {
+                UpdateAlertColorOptions();
+
+                // Load colors from registry or use defaults
+                var normalBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background) ?? CommonConst.Default_HighlightClass_Normal_Background;
+                var normalFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground) ?? CommonConst.Default_HighlightClass_Normal_Foreground;
+                var friendBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background) ?? CommonConst.Default_HighlightClass_Friend_Background;
+                var friendFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground) ?? CommonConst.Default_HighlightClass_Friend_Foreground;
+                var class01Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background) ?? CommonConst.Default_HighlightClass_Class01_Background;
+                var class01Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground) ?? CommonConst.Default_HighlightClass_Class01_Foreground;
+                var class02Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background) ?? CommonConst.Default_HighlightClass_Class02_Background;
+                var class02Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground) ?? CommonConst.Default_HighlightClass_Class02_Foreground;
+                var class03Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background) ?? CommonConst.Default_HighlightClass_Class03_Background;
+                var class03Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground) ?? CommonConst.Default_HighlightClass_Class03_Foreground;
+                var class04Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background) ?? CommonConst.Default_HighlightClass_Class04_Background;
+                var class04Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground) ?? CommonConst.Default_HighlightClass_Class04_Foreground;
+                var staffBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Background) ?? CommonConst.Default_HighlightClass_Staff_Background;
+                var staffFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Foreground) ?? CommonConst.Default_HighlightClass_Staff_Foreground;
+                var selectedBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background) ?? CommonConst.Default_HighlightClass_Selected_Background;
+                var selectedFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground) ?? CommonConst.Default_HighlightClass_Selected_Foreground;
+                var mouseOverBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Background) ?? CommonConst.Default_HighlightClass_MouseOver_Background;
+                var mouseOverFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Foreground) ?? CommonConst.Default_HighlightClass_MouseOver_Foreground;
+
+                // Set the brush properties
+                var converter = new BrushConverter();
+                NormalBackground = (System.Windows.Media.Brush)converter.ConvertFromString(normalBg)!;
+                NormalForeground = (System.Windows.Media.Brush)converter.ConvertFromString(normalFg)!;
+                FriendBackground = (System.Windows.Media.Brush)converter.ConvertFromString(friendBg)!;
+                FriendForeground = (System.Windows.Media.Brush)converter.ConvertFromString(friendFg)!;
+                Class01Background = (System.Windows.Media.Brush)converter.ConvertFromString(class01Bg)!;
+                Class01Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class01Fg)!;
+                Class02Background = (System.Windows.Media.Brush)converter.ConvertFromString(class02Bg)!;
+                Class02Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class02Fg)!;
+                Class03Background = (System.Windows.Media.Brush)converter.ConvertFromString(class03Bg)!;
+                Class03Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class03Fg)!;
+                Class04Background = (System.Windows.Media.Brush)converter.ConvertFromString(class04Bg)!;
+                Class04Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class04Fg)!;
+                StaffBackground = (System.Windows.Media.Brush)converter.ConvertFromString(staffBg)!;
+                StaffForeground = (System.Windows.Media.Brush)converter.ConvertFromString(staffFg)!;
+                SelectedBackground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedBg)!;
+                SelectedForeground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedFg)!;
+                MouseOverBackground = (System.Windows.Media.Brush)converter.ConvertFromString(mouseOverBg)!;
+                MouseOverForeground = (System.Windows.Media.Brush)converter.ConvertFromString(mouseOverFg)!;
+
+                // Set selected options in ComboBoxes
+                SelectedNormalBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(normalBg, StringComparison.OrdinalIgnoreCase));
+                SelectedNormalForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(normalFg, StringComparison.OrdinalIgnoreCase));
+                SelectedFriendBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(friendBg, StringComparison.OrdinalIgnoreCase));
+                SelectedFriendForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(friendFg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass01Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class01Bg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass01Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class01Fg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass02Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class02Bg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass02Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class02Fg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass03Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class03Bg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass03Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class03Fg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass04Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class04Bg, StringComparison.OrdinalIgnoreCase));
+                SelectedClass04Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class04Fg, StringComparison.OrdinalIgnoreCase));
+                SelectedSelectedBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(selectedBg, StringComparison.OrdinalIgnoreCase));
+                SelectedSelectedForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(selectedFg, StringComparison.OrdinalIgnoreCase));
+
+                // Need to update alert color options after loading new colors to ensure they reflect in the ComboBoxes
+                UpdateAlertColorOptions();
+                LoadAlertClassSettings();
+
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to load highlight colors");
+            }
+        }
+
+        private void SaveColors_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // Save all color settings to registry
+                if (SelectedNormalBackground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background, SelectedNormalBackground.Value);
+                if (SelectedNormalForeground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground, SelectedNormalForeground.Value);
+                if (SelectedFriendBackground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background, SelectedFriendBackground.Value);
+                if (SelectedFriendForeground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground, SelectedFriendForeground.Value);
+                if (SelectedClass01Background != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background, SelectedClass01Background.Value);
+                if (SelectedClass01Foreground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground, SelectedClass01Foreground.Value);
+                if (SelectedClass02Background != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background, SelectedClass02Background.Value);
+                if (SelectedClass02Foreground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground, SelectedClass02Foreground.Value);
+                if (SelectedClass03Background != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background, SelectedClass03Background.Value);
+                if (SelectedClass03Foreground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground, SelectedClass03Foreground.Value);
+                if (SelectedClass04Background != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background, SelectedClass04Background.Value);
+                if (SelectedClass04Foreground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground, SelectedClass04Foreground.Value);
+                if (SelectedStaffBackground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Background, SelectedStaffBackground.Value);
+                if (SelectedStaffForeground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Staff_Foreground, SelectedStaffForeground.Value);
+
+                if (SelectedSelectedBackground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background, SelectedSelectedBackground.Value);
+                if (SelectedSelectedForeground != null)
+                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground, SelectedSelectedForeground.Value);
+
+                // Reload colors with new settings
+                LoadHighlightColors();
+
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SaveColors.Title",
+                    "MessageBox.SaveColors.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to save color settings");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SaveColors_Error.Title",
+                    "MessageBox.SaveColors_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
+
+        private async void ResetColors_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var result = await ShowOverlayMessageOkCancelAsync(
+                    "Reset Colors to Defaults?",
+                    "Are you sure you want to reset all colors to their default values?",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (result == MessageBoxResult.Yes)
+                {
+                    // Remove all color settings from registry
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Background);
+                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Foreground);
+
+                    // Reload colors with defaults
+                    LoadHighlightColors();
+
+                    await ShowOverlayMessageOkCancelAsync(
+                        "Colors Reset",
+                        "Colors reset to defaults successfully.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to reset color settings");
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to reset color settings: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        #endregion
+
+        #region TAB - Alert Sounds and Classes
+        private void UpdateAlertColorOptions()
+        {
+            AlertColorOptions.Clear();
+            AlertColorOptions.Add(new AlertColorOption("*NONE", "Normal", NormalBackground, NormalForeground));
+            AlertColorOptions.Add(new AlertColorOption("Class 1", "Class01", Class01Background, Class01Foreground));
+            AlertColorOptions.Add(new AlertColorOption("Class 2", "Class02", Class02Background, Class02Foreground));
+            AlertColorOptions.Add(new AlertColorOption("Class 3", "Class03", Class03Background, Class03Foreground));
+            AlertColorOptions.Add(new AlertColorOption("Class 4", "Class04", Class04Background, Class04Foreground));
+            AlertColorOptions.Add(new AlertColorOption("Staff", "Staff", StaffBackground, StaffForeground));
+        }
+
+
+        private void LoadAlertClassSettings()
+        {
+            SoundManager? soundManager = _serviceRegistry.GetSoundManager();
+            List<string> sounds = soundManager?.GetAvailableSounds() ?? new List<string>();
+            AlertSoundOptions = [.. sounds.Select(s => new AlertSoundOption(s, s))];
+
+            // Avatar Alerts
+            AvatarWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            AvatarNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            AvatarCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            AvatarWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
+            AvatarNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
+            AvatarCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+
+            // Group Alerts
+            GroupWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            GroupNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            GroupCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            GroupStaffSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Sound_Alert_Key) ?? "*NONE";
+
+            GroupWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
+            GroupNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
+            GroupCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+            GroupStaffColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Color_Alert_Key) ?? "Green";
+
+            // Profile Alerts
+            ProfileWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            ProfileNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            ProfileCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
+            ProfileWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
+            ProfileNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
+            ProfileCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+        }
+
+        private void SaveAlerts_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // Avatar Alerts
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)AvatarWarnSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)AvatarNuisanceSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)AvatarCrasherSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)AvatarWarnColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)AvatarNuisanceColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)AvatarCrasherColor.SelectedValue);
+
+                // Group Alerts
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)GroupWarnSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)GroupNuisanceSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)GroupCrasherSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Sound_Alert_Key, (string)GroupStaffSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)GroupWarnColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)GroupNuisanceColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)GroupCrasherColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Staff, CommonConst.Color_Alert_Key, (string)GroupStaffColor.SelectedValue);
+
+                // Group Alerts
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)ProfileWarnSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)ProfileNuisanceSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)ProfileCrasherSound.SelectedValue);
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)ProfileWarnColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)ProfileNuisanceColor.SelectedValue);
+                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)ProfileCrasherColor.SelectedValue);
+            }
+            catch (Exception ex)
+            {
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save configuration: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void TestSound_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is System.Windows.Controls.Button button && button.Tag is string soundName)
+            {
+                SoundManager? soundManager = _serviceRegistry.GetSoundManager();
+                soundManager?.PlaySound(soundName);
+            }
+        }
+
+        private static void SetAlertKeyString(string alertKey, AlertTypeEnum alertType, string subType, object value)
+        {
+            string key = CommonConst.ConfigRegistryPath + "\\" + alertKey + "\\" + alertType.ToString();
+
+            if (value is string stringValue && !string.IsNullOrEmpty(stringValue))
+            {
+                ConfigStore.PutStoredKeyString(key, subType, stringValue);
+            }
+            else
+            {
+                ConfigStore.RemoveStoredKeyString(key, subType);
+            }
+        }
+
+        private static string? GetAlertKeyString(string alertKey, AlertTypeEnum alertType, string subType)
+        {
+            string key = CommonConst.ConfigRegistryPath + "\\" + alertKey + "\\" + alertType.ToString();
+
+            return ConfigStore.GetStoredKeyString(key, subType);
+        }
+
+        #endregion
+
+        #region Tool Bar Properties
+
+        #region OSC Properties
+        private System.Windows.Media.Brush _oscEnabledIndicatorColor = new SolidColorBrush(Colors.Red);
+        public System.Windows.Media.Brush OscEnabledIndicatorColor
+        {
+            get
+            {
+                return _oscEnabledIndicatorColor;
+            }
+            set
+            {
+                if (_oscEnabledIndicatorColor != value)
+                {
+                    _oscEnabledIndicatorColor = value;
+                    OnPropertyChanged(nameof(OscEnabledIndicatorColor));
+                }
+            }
+        }
+
+        private bool IsOscEnabled
+        {
+            get
+            {
+                bool enabled = _serviceRegistry.GetVRChatOSCChatbox()?.EnableOSCService ?? false;
+                SetOscEnabledIndicatorColor(enabled);
+                return enabled;
+            }
+            set
+            {
+                if (_serviceRegistry.GetVRChatOSCChatbox()?.EnableOSCService != value)
+                {
+                    VRChatOSCChatbox chatOSCChatbox = _serviceRegistry.GetVRChatOSCChatbox();
+                    EnableOSCClient.IsChecked = value;
+                    if (chatOSCChatbox != null)
+                    {
+                        chatOSCChatbox.EnableOSCService = value;
+                    }
+
+                    SetOscEnabledIndicatorColor(value);
+                    OnPropertyChanged(nameof(IsOscEnabled));
+
+
+                    _serviceRegistry.PublishVoiceCloneSpeechEvent(
+                        value ? "The OSC integration has been re-enabled." : "The OSC Integration is now disabled.",
+                        null,
+                        Channel01SelectdDevice
+                        );
+                }
+            }
+        }
+
+        private async void ToolBarClick_OSCEnabled(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                IsOscEnabled = !IsOscEnabled;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error toggling OSC");
+            }
+        }
+
+        private void SetOscEnabledIndicatorColor(bool enabled)
+        {
+            if (enabled)
+            {
+                OscEnabledIndicatorColor = new SolidColorBrush(Colors.Green);
+                OSCEnablementText.Text = "OSC Enabled";
+            }
+            else
+            {
+                OscEnabledIndicatorColor = new SolidColorBrush(Colors.Red);
+                OSCEnablementText.Text = "OSC Disabled";
+            }
+        }
+
+        #endregion
+
+        #region Audio Output Properties
+        private List<string> _outputDevices = [];
+        public List<string> OutputDevices
+        {
+            get => _outputDevices;
+            set
+            {
+                _outputDevices = value;
+                OnPropertyChanged(nameof(OutputDevices));
+            }
+        }
+
+        #endregion
+
+        #region Audio Channel 1 Properties
+        private System.Windows.Media.Brush _channel01IndicatorColor = new SolidColorBrush(Colors.Green);
+        public System.Windows.Media.Brush Channel01IndicatorColor
+        {
+            get => _channel01IndicatorColor;
+            set
+            {
+                if (_channel01IndicatorColor != value)
+                {
+                    _channel01IndicatorColor = value;
+                    OnPropertyChanged(nameof(Channel01IndicatorColor));
+                }
+            }
+        }
+
+        private string? _channel01SelectedDevice;
+        public string? Channel01SelectdDevice
+        {
+            get => _channel01SelectedDevice;
+            set
+            {
+                if (_channel01SelectedDevice != value)
+                {
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, value ?? string.Empty, Channel01Volume, IsChannel01Muted);
+                    _channel01SelectedDevice = value;
+                    OnPropertyChanged(nameof(Channel01SelectdDevice));
+                }
+            }
+        }
+
+        public float Channel01Volume
+        {
+            get => _serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.Volume ?? 0.75f;
+            set
+            {
+                if (_serviceRegistry.GetSoundManager() != null)
+                {
+                    _serviceRegistry?.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, value, IsChannel01Muted);
+                    OnPropertyChanged(nameof(Channel01Volume));
+                }
+            }
+        }
+
+        private bool IsChannel01Muted
+        {
+            get
+            {
+                bool enabled = _serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.IsMuted ?? false;
+                Channel01IndicatorColors(enabled);
+
+                return enabled;
+            }
+            set
+            {
+                if (_serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.IsMuted != value)
+                {
+                    OnPropertyChanged(nameof(IsChannel01Muted));
+                    SoundManager.EnableSounds = value;
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, Channel01Volume, value);
+                    Channel01IndicatorColors(value);
+
+                    _serviceRegistry.PublishVoiceCloneSpeechEvent(
+                        value ? "Audio Channel 01 Events are now muted." : "Audio Channel 01 Events are now unmuted.",
+                        null,
+                        Channel01SelectdDevice
+                        );
+                }
+            }
+        }
+
+        private void Channel01VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, (float)e.NewValue, IsChannel01Muted);
+        }
+
+        private async void ToolBarClick_Channel01Mute(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                IsChannel01Muted = !IsChannel01Muted;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error toggling mute");
+            }
+        }
+
+        private void Channel01IndicatorColors(bool enabled)
+        {
+            if (enabled == true)
+            {
+                Channel01IndicatorColor = new SolidColorBrush(Colors.Red);
+                Channel01_MuteAudioText.Text = "Muted";
+            }
+            else
+            {
+                Channel01IndicatorColor = new SolidColorBrush(Colors.Green);
+                Channel01_MuteAudioText.Text = "Unmuted";
+            }
+        }
+
+        #endregion
+
+        #region Audio Channel 2 Properties
+        private System.Windows.Media.Brush _channel02IndicatorColor = new SolidColorBrush(Colors.Red);
+        public System.Windows.Media.Brush Channel02IndicatorColor
+        {
+            get => _channel02IndicatorColor;
+            set
+            {
+                if (_channel02IndicatorColor != value)
+                {
+                    _channel02IndicatorColor = value;
+                    OnPropertyChanged(nameof(Channel02IndicatorColor));
+                }
+            }
+        }
+
+        private string? _channel02SelectedDevice;
+
+        public string? Channel02SelectdDevice
+        {
+            get => _channel02SelectedDevice;
+            set
+            {
+                if (_channel02SelectedDevice != value)
+                {
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, value ?? string.Empty, Channel02Volume, IsChannel02Muted);
+                    _channel02SelectedDevice = value;
+                    OnPropertyChanged(nameof(Channel02SelectdDevice));
+                }
+            }
+        }
+
+        public float Channel02Volume
+        {
+            get => _serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.Volume ?? 0.25f;
+            set
+            {
+                _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, value, IsChannel02Muted);
+                OnPropertyChanged(nameof(Channel02Volume));
+            }
+        }
+
+        private bool IsChannel02Muted
+        {
+            get
+            {
+                bool enabled = _serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.IsMuted ?? false;
+                Channel02IndicatorColors(enabled);
+
+                return enabled;
+            }
+
+            set
+            {
+                if (_serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.IsMuted != value)
+                {
+                    OnPropertyChanged(nameof(IsChannel02Muted));
+                    SoundManager.EnableSounds = value;
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, Channel02Volume, value);
+                    Channel02IndicatorColors(value);
+
+                    _serviceRegistry.PublishVoiceCloneSpeechEvent(
+                        value ? "Audio channel 02 is now muted." : "Audio channel 02 is now unmuted.",
+                        null,
+                        Channel02SelectdDevice
+                        );
+                }
+            }
+        }
+
+        private void Channel02VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, _channel02SelectedDevice ?? string.Empty, (float)e.NewValue, IsChannel02Muted);
+        }
+
+        private async void ToolBarClick_Channel02Mute(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                IsChannel02Muted = !IsChannel02Muted;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error toggling mute");
+            }
+        }
+
+        private void Channel02IndicatorColors(bool enabled)
+        {
+            if (enabled == true)
+            {
+                Channel02IndicatorColor = new SolidColorBrush(Colors.Red);
+                Channel02_MuteAudioText.Text = "Muted";
+            }
+            else
+            {
+                Channel02IndicatorColor = new SolidColorBrush(Colors.Green);
+                Channel02_MuteAudioText.Text = "Unmuted";
+            }
+        }
+
+        #endregion
+
+        #region TTS Voice Properties
+        private List<string> _voiceCloneProfiles = [];
+        public List<string> VoiceCloneProfiles
+        {
+            get => _voiceCloneProfiles;
+            set
+            {
+                _voiceCloneProfiles = value;
+                OnPropertyChanged(nameof(VoiceCloneProfiles));
+            }
+        }
+
+        private System.Windows.Media.Brush _ttsEnabledIndicatorColor = new SolidColorBrush(Colors.Green);
+        public System.Windows.Media.Brush TTSEnabledIndicatorColor
+        {
+            get => _ttsEnabledIndicatorColor;
+            set
+            {
+                if (_ttsEnabledIndicatorColor != value)
+                {
+                    _ttsEnabledIndicatorColor = value;
+                    OnPropertyChanged(nameof(TTSEnabledIndicatorColor));
+                }
+            }
+        }
+
+        private string? _voiceCloneProfile;
+        public string? VoiceCloneProfile
+        {
+            get => _voiceCloneProfile ?? _serviceRegistry.GetOmniVoiceClient()?.VoiceCloneProfile ?? "Jarvis";
+            set
+            {
+                if (_voiceCloneProfile != value)
+                {
+                    _voiceCloneProfile = value;
+                    _serviceRegistry.GetOmniVoiceClient()?.VoiceCloneProfile = value ?? "Jarvis";
+                    OnPropertyChanged(nameof(VoiceCloneProfile));
+                }
+            }
+        }
+
+        private bool IsTTSEnabled
+        {
+            get
+            {
+                bool enabled = _serviceRegistry.GetOmniVoiceClient()?.EnableTTSService ?? false;
+                TTSEnabledIndicatorColors(enabled);
+
+                return enabled;
+            }
+
+            set
+            {
+                if (_serviceRegistry.GetOmniVoiceClient()?.EnableTTSService != value)
+                {
+                    _serviceRegistry.GetOmniVoiceClient()?.EnableTTSService = value;
+                    OnPropertyChanged(nameof(IsTTSEnabled));
+                    TTSEnabledIndicatorColors(value);
+
+                    _serviceRegistry.PublishVoiceCloneSpeechEvent(
+                        value ? "TTS is now enabled." : "TTS is now disabled.",
+                        null,
+                        Channel01SelectdDevice
+                        );
+                }
+            }
+        }
+
+        public async void ToolBarClick_TTSEnablement(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                IsTTSEnabled = !IsTTSEnabled;
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error toggling TTS");
+            }
+        }
+
+        private void TTSEnabledIndicatorColors(bool enabled)
+        {
+            if (enabled == true)
+            {
+                TTSEnabledIndicatorColor = new SolidColorBrush(Colors.Green);
+                TTSEnableText.Text = "Enabled";
+            }
+            else
+            {
+                TTSEnabledIndicatorColor = new SolidColorBrush(Colors.Red);
+                TTSEnableText.Text = "Disabled";
+            }
+        }
+
+        #endregion
+
+        #endregion
+
         public TailgrabPanel(ServiceRegistry serviceRegistry)
         {
             _serviceRegistry = serviceRegistry;
             InitializeComponent();
             DataContext = this;
+
+            // Subscribe to output device changes from SoundManager
+            var soundManager = _serviceRegistry.GetSoundManager();
+            if (soundManager != null)
+            {
+                soundManager.OutputDeviceChanged += (s, e) =>
+                {
+                    Channel01SelectdDevice = e.DeviceFriendlyName;
+                };
+            }
 
             // Hook paste event for AvatarDbFilterBox to clear on paste
             System.Windows.DataObject.AddPastingHandler(AvatarDbFilterBox, AvatarSelectionTextBox_Pasting);
@@ -563,6 +1437,8 @@ namespace Tailgrab.PlayerManagement
             System.Windows.DataObject.AddPastingHandler(OverlayUserIdTextBox, UserSelectionTextBox_Pasting);
             // User Account Test Box for Ollama testing
             System.Windows.DataObject.AddPastingHandler(UserAccountTestBox, UserSelectionTextBox_Pasting);
+            // Moderation Report UserIdTextBox for moderation report testing
+            System.Windows.DataObject.AddPastingHandler(ModerationUserIdFilterBox, UserSelectionTextBox_Pasting);
 
             // Hook paste event for EmojiFilterBox to clear on paste
             System.Windows.DataObject.AddPastingHandler(EmojiFilterBox, InventorySelectionTextBox_Pasting);
@@ -602,7 +1478,7 @@ namespace Tailgrab.PlayerManagement
             GroupDbItems = new GroupVirtualizingCollection(_serviceRegistry);
             GroupDbView = CollectionViewSource.GetDefaultView(GroupDbItems);
 
-            // Group collection is ordered by GroupName at source
+            // User collection is ordered by GroupName at source
             UserDbItems = new UserVirtualizingCollection(_serviceRegistry);
             UserDbView = CollectionViewSource.GetDefaultView(UserDbItems);
 
@@ -627,34 +1503,123 @@ namespace Tailgrab.PlayerManagement
             var groupGistUri = ConfigStore.GetStoredKeyString(CommonConst.Registry_Group_Gist);
             var xsOverlayLevel = ConfigStore.GetStoredKeyString(CommonConst.Registry_XSOverlay_Level) ?? CommonConst.XSOverlay_Level_None;
 
+            var GithubGistPAT = ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_PAT);
+            var GithubGistID = ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID);           
+
             // Populate UI boxes but do not reveal secrets
             if (!string.IsNullOrEmpty(vrUser)) VrUserBox.Text = vrUser;
             if (!string.IsNullOrEmpty(vrPass)) VrPassBox.ToolTip = "Stored (hidden)";
             if (!string.IsNullOrEmpty(vr2fa)) Vr2FaBox.ToolTip = "Stored (hidden)";
+
+            var isOllamaEnabled = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, false);
+            EnableOllama.IsChecked = isOllamaEnabled;
             if (!string.IsNullOrEmpty(ollamaKey)) VrOllamaBox.ToolTip = "Stored (hidden)";
             if (!string.IsNullOrEmpty(ollamaEndpoint)) VrOllamaEndpointBox.Text = ollamaEndpoint;
             if (!string.IsNullOrEmpty(ollamaModel)) VrOllamaModelBox.SelectedValue = ollamaModel;
             if (!string.IsNullOrEmpty(ollamaProfilePrompt)) VrOllamaPromptBox.Text = ollamaProfilePrompt;
             if (!string.IsNullOrEmpty(ollamaImagePrompt)) VrOllamaImagePromptBox.Text = ollamaImagePrompt;
 
+            // MCP Server Settings
+            var mcpServerEnabled = ConfigStore.GetStoredKeyBool(CommonConst.Registry_AI_MCP_Server_Enabled, false);
+            var mcpServerPort = ConfigStore.GetStoredKeyString(CommonConst.Registry_AI_MCP_Server_Port);
+            if(mcpServerEnabled) StartMCPService.IsChecked = true;
+            if (!string.IsNullOrEmpty(mcpServerPort))
+            {
+                MCPServerPort.Text = mcpServerPort;
+            }
+            else
+            {
+                MCPServerPort.Text = CommonConst.Default_AI_MCP_Server_Port;
+            }
+
+            // GitHub Gist Automation Settings
+            UseGistAutomation.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false);
+            if (!string.IsNullOrEmpty(GithubGistPAT)) GithubPersonalAccessToken.ToolTip = "Stored (hidden)";
+            if (!string.IsNullOrEmpty(GithubGistPAT)) GithubPersonalAccessToken.Text = string.Empty;
+            if (!string.IsNullOrEmpty(GithubGistID)) GithubGistUrl.Text = GithubGistID;
+
             if (!string.IsNullOrEmpty(avatarGistUri)) avatarGistUrl.Text = avatarGistUri;
             if (!string.IsNullOrEmpty(groupGistUri)) groupGistUrl.Text = groupGistUri;
-            if (!string.IsNullOrEmpty(xsOverlayLevel) && AlertTypeOptions.Any(o => o.Key == xsOverlayLevel))
-                XSOverlayNotifications.SelectedValue = xsOverlayLevel;
+            if (!string.IsNullOrEmpty(xsOverlayLevel) && AlertTypeOptions.Any(o => o.DisplayName == xsOverlayLevel))
+                XSOverlayNotifications.SelectedValue = Enum.Parse<AlertTypeEnum>(xsOverlayLevel);
 
-            ModeratedAvatarCaching.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Moderated_Avatar_Caching, true);
-            DiscoveredAvatarCaching.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Discovered_Avatar_Caching, true);
+            // OBS Integration settings
+            OBSClient? obsClient = _serviceRegistry.GetOBSClient();
+            if( obsClient != null )
+            {
+                UseOBSAutomation.IsChecked = obsClient.EnableOBSIntegration;
+                OBSWebSocketURI.Text = obsClient.OBSWebsocketURI;
+                var obsWebsocketPassword = obsClient.OBSPassword;
+                if (!string.IsNullOrEmpty(obsWebsocketPassword)) OBSWebSocketPassword.ToolTip = "Stored (hidden)";
+
+                StartReplayBuffer.IsChecked = obsClient.StartReplayBuffer;
+                StartVirtualCamera.IsChecked = obsClient.StartVirtualCamera;
+                
+                StartRecordOnWorldJoin.IsChecked = obsClient.RecordOnWorldJoin;
+
+                CreateMP4ChapterRecording.IsChecked = obsClient.CreateMP4Chapters;
+                FFMpegPath.Text = obsClient.FFMpegPath;
+                if( string.IsNullOrEmpty( obsClient.FFMpegPath ) ) {
+                    FFMpegPath.Text = Utility.FindFfmpeg();
+                }   
+
+                CreateMKVChapterRecording.IsChecked = obsClient.CreateMKVChapters;
+                CreateFFMpegContactSheets.IsChecked = obsClient.FFMpegContactSheet;
+                CreateFFMpegWebP.IsChecked = obsClient.FFMpegWEBP;
+
+                MkvMergePath.Text = obsClient.MKVMergePath;
+                if(string.IsNullOrEmpty(obsClient.MKVMergePath))
+                {
+                    MkvMergePath.Text = Utility.FindMkvMerge();
+                }
+
+                ReplayBufferRecordOnKickBan.IsChecked = obsClient.KickBanEvents;
+                KickBanSceneName.Text = obsClient.KickBanSceneName;
+                KickBanBrowserSourceName.Text = obsClient.KickBanBrowserSourceName;
+
+                ShowUserCustomImages.IsChecked = obsClient.ImageSpawnEvents;
+                CustomSpawnSceneName.Text = obsClient.ImageSpawnSceneName;
+                CustomSpawnBrowserSourceName.Text = obsClient.ImageSpawnBrowserSourceName;
+            }
+
+            AvatarManager avatarManager = _serviceRegistry.GetAvatarManager();
+            ModeratedAvatarCaching.IsChecked = avatarManager.EnableAvatarModerationCaching;
+            DiscoveredAvatarCaching.IsChecked = avatarManager.EnableAmplitudeCacheWatcher;
+
             DiscoveredGroupCaching.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Discovered_Group_Caching, true);
 
+
+            VRChatOSCChatbox vrChatOSCChatBox = serviceRegistry.GetVRChatOSCChatbox();
+            EnableOSCClient.IsChecked = vrChatOSCChatBox?.EnableOSCService ?? false;
+            OSCEndpoint.Text = (vrChatOSCChatBox?.OSCHost ?? "127.0.0.1") + ":" + (vrChatOSCChatBox?.OSCPort ?? 9000).ToString();
+            if (vrChatOSCChatBox != null)
+            {
+                bool enabled = vrChatOSCChatBox?.EnableOSCService ?? false;
+                IsOscEnabled = enabled;
+                SetOscEnabledIndicatorColor(enabled);
+            }
 
             // Populate sound combo boxes
             try
             {
-                UpdateAlertComboBoxValues();
+                LoadAlertClassSettings();
             }
             catch { }
 
-
+            // Set the default output device and load available voice clone profiles
+            try
+            {
+                OutputDevices = _serviceRegistry.GetSoundManager()?.GetAvailableOutputDevices() ?? new List<string>();
+                Channel01SelectdDevice = _serviceRegistry.GetSoundManager()?.GetDefaultOutputDevice();
+                VoiceCloneProfiles = _serviceRegistry.GetOmniVoiceClient()?.GetAvailableVoiceCloneProfiles() ?? new List<string>();
+                if (VoiceCloneProfiles.Count == 0)
+                {
+                    VoiceCloneProfileComboBox.IsEnabled = false;
+                    TTSEnableButton.IsEnabled = false;
+                    TTSEnabledIndicatorColor = new SolidColorBrush(Colors.Black);
+                }
+            }
+            catch { }
             #endregion
 
             // Initial load of Avatars, Groups and Users
@@ -675,6 +1640,8 @@ namespace Tailgrab.PlayerManagement
                     logger.Warn(ex, "Failed to load Ollama models during initialization");
                 }
             });
+
+            InitializeLineMatchersTab();
 
             // Initialize button state for Test Profile Prompt
             UpdateCanTestProfilePrompt();
@@ -706,87 +1673,520 @@ namespace Tailgrab.PlayerManagement
             this.LocationChanged += Window_LocationChanged;
         }
 
+        public bool IsSessionChaptersEnabled => UseOBSAutomation.IsChecked == true && StartRecordOnWorldJoin.IsChecked == true  ;
 
-        private void UpdateAlertComboBoxValues()
+        private void PersistVRChatCredentials()
         {
-            var sounds = SoundManager.GetAvailableSounds();
-            AlertSoundOptions = [.. sounds.Select(s => new KeyValuePair<string, string>(s, s))];
+            try
+            {
+                if (!string.IsNullOrEmpty(VrUserBox.Text)) ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_UserName, VrUserBox.Text.Trim());
+                if (!string.IsNullOrEmpty(VrPassBox.Password)) ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_Password, VrPassBox.Password.Trim());
+                if (!string.IsNullOrEmpty(Vr2FaBox.Password)) ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_2FactorKey, Vr2FaBox.Password.Trim());
+            }
+            catch (Exception ex)
+            {
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save VRChat credentials: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
 
-            // Avatar Alerts
-            AvatarWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            AvatarNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            AvatarCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            AvatarWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
-            AvatarNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
-            AvatarCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+        private void PersistGithubGistCredentials()
+        {
+            try
+            {
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Github_Use_Automation, UseGistAutomation.IsChecked == true);
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_Github_Gist_ID, GithubGistUrl.Text.Trim() ?? string.Empty);
+                if (!string.IsNullOrEmpty(GithubPersonalAccessToken.Text))
+                {
+                    ConfigStore.SaveSecret(CommonConst.Registry_Github_Gist_PAT, GithubPersonalAccessToken.Text.Trim() ?? string.Empty);
+                }
 
-            // Group Alerts
-            GroupWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            GroupNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            GroupCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            GroupWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
-            GroupNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
-            GroupCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_Avatar_Gist, avatarGistUrl.Text.Trim() ?? string.Empty);
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_Group_Gist, groupGistUrl.Text.Trim() ?? string.Empty);
+            }
+            catch (Exception ex)
+            {
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save GitHub Gist credentials: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
 
-            // Profile Alerts
-            ProfileWarnSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            ProfileNuisanceSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            ProfileCrasherSound.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key) ?? "*NONE";
-            ProfileWarnColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key) ?? "Normal";
-            ProfileNuisanceColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key) ?? "Yellow";
-            ProfileCrasherColor.SelectedValue = GetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key) ?? "Red";
+        private void PersistBehaviorFlags()
+        {
+            try
+            {
+                AvatarManager avatarManager = _serviceRegistry.GetAvatarManager();
+                avatarManager.EnableAmplitudeCacheWatcher = DiscoveredAvatarCaching.IsChecked == true;
+                avatarManager.EnableAvatarModerationCaching = ModeratedAvatarCaching.IsChecked == true;
+
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Discovered_Group_Caching, DiscoveredGroupCaching.IsChecked == true);
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_XSOverlay_Level, XSOverlayNotifications.SelectedValue.ToString() ?? CommonConst.XSOverlay_Level_None);
+
+                VRChatOSCChatbox vRChatOSC = _serviceRegistry.GetVRChatOSCChatbox();
+                vRChatOSC.EnableOSCService = EnableOSCClient.IsChecked == true;
+                IsOscEnabled = EnableOSCClient.IsChecked == true;
+                if ( !string.IsNullOrEmpty(OSCEndpoint.Text) )
+                {
+                    string[] parts = OSCEndpoint.Text.Split(':');
+                    if(parts.Length == 2)
+                    {
+                        vRChatOSC.OSCHost = parts[0];
+                        if(int.TryParse(parts[1], out int port))
+                        {
+                            vRChatOSC.OSCPort = port;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save behavior flags: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
 
         private void SaveConfig_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                // Save to registry protected store
-                ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_UserName, VrUserBox.Text.Trim() ?? string.Empty);
-                if (!string.IsNullOrEmpty(VrPassBox.Password)) ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_Password, VrPassBox.Password.Trim());
-                if (!string.IsNullOrEmpty(Vr2FaBox.Password)) ConfigStore.SaveSecret(CommonConst.Registry_VRChat_Web_2FactorKey, Vr2FaBox.Password.Trim());
+                ClearGistUrlsIfAutomationEnabled();
 
-                ConfigStore.PutStoredKeyString(Common.CommonConst.Registry_Avatar_Gist, avatarGistUrl.Text);
-                ConfigStore.PutStoredKeyString(CommonConst.Registry_Group_Gist, groupGistUrl.Text);
 
-                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Discovered_Avatar_Caching, DiscoveredAvatarCaching.IsChecked == true);
-                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Moderated_Avatar_Caching, ModeratedAvatarCaching.IsChecked == true);
-                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Discovered_Group_Caching, DiscoveredGroupCaching.IsChecked == true);
+                // Save to registry protected store(s)
+                PersistVRChatCredentials();
+                PersistGithubGistCredentials();
 
-                ConfigStore.PutStoredKeyString(CommonConst.Registry_XSOverlay_Level, XSOverlayNotifications.SelectedValue.ToString() ?? CommonConst.XSOverlay_Level_None);
 
-                System.Windows.MessageBox.Show("Configuration saved. Restart the Applicaton for all changes to take affect.", "Config", MessageBoxButton.OK, MessageBoxImage.Information);
+                // OBS Client Integration Settings
+                OBSClient? obsClient = _serviceRegistry.GetOBSClient();
+                if( obsClient != null)
+                {
+                    obsClient.EnableOBSIntegration = UseOBSAutomation.IsChecked == true;
+                    obsClient.OBSWebsocketURI = OBSWebSocketURI.Text.Trim() ?? string.Empty;
+                    if (!string.IsNullOrEmpty(OBSWebSocketPassword.Text))
+                    {
+                        obsClient.OBSPassword = OBSWebSocketPassword.Text.Trim() ?? string.Empty;
+                    }
+
+                    obsClient.StartReplayBuffer = StartReplayBuffer.IsChecked == true;
+                    obsClient.StartVirtualCamera = StartVirtualCamera.IsChecked == true;
+
+                    obsClient.RecordOnWorldJoin = StartRecordOnWorldJoin.IsChecked == true;
+
+                    obsClient.CreateMP4Chapters = CreateMP4ChapterRecording.IsChecked == true;
+                    obsClient.FFMpegPath = FFMpegPath.Text.Trim() ?? string.Empty;
+                    obsClient.CreateMKVChapters = CreateMKVChapterRecording.IsChecked == true;
+                    obsClient.MKVMergePath = MkvMergePath.Text.Trim() ?? string.Empty;
+                    obsClient.FFMpegContactSheet = CreateFFMpegContactSheets.IsChecked == true;
+                    obsClient.FFMpegWEBP = CreateFFMpegWebP.IsChecked == true;    
+
+                    obsClient.KickBanEvents = ReplayBufferRecordOnKickBan.IsChecked == true;
+                    obsClient.KickBanSceneName = KickBanSceneName.Text.Trim() ?? string.Empty;
+                    obsClient.KickBanBrowserSourceName = KickBanBrowserSourceName.Text.Trim() ?? string.Empty;
+
+                    obsClient.ImageSpawnEvents = ShowUserCustomImages.IsChecked == true;
+                    obsClient.ImageSpawnSceneName = CustomSpawnSceneName.Text.Trim() ?? string.Empty;
+                    obsClient.ImageSpawnBrowserSourceName = CustomSpawnBrowserSourceName.Text.Trim() ?? string.Empty;
+                }
+
+                PersistBehaviorFlags();
+                
+                ShowOverlayMessageOkCancel(
+                    "Config",
+                    "Configuration saved. Restart the Applicaton for all changes to take affect.",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show($"Failed to save configuration: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save configuration: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
-        private void Reset2FA_Click(object sender, RoutedEventArgs e)
+        private void ClearGistUrlsIfAutomationEnabled()
+        {
+            if (UseGistAutomation.IsChecked == true && !string.IsNullOrEmpty(GithubGistUrl.Text))
+            {
+                avatarGistUrl.Text = string.Empty;
+                groupGistUrl.Text = string.Empty;
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_Avatar_Gist, string.Empty);
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_Group_Gist, string.Empty);
+            }
+        }
+
+        #region Message Overlay Handling
+        public void ShowOverlayMessage(string title, string body)
+        {
+            OverlayMessageTitle = title;
+            OverlayMessageBody = body;
+            OverlayMessageBodyTextBox.Text = body;
+            OverlayMessage.Visibility = Visibility.Visible;
+        }
+
+        public void HideOverlayMessage(object sender, RoutedEventArgs e)
+        {
+            OverlayMessage.Visibility = Visibility.Collapsed;
+            OverlayMessageTitle = string.Empty;
+            OverlayMessageBody = string.Empty;
+            OverlayMessageBodyTextBox.Text = string.Empty;
+        }
+
+        public void ShowOverlayMessageOkCancel(string title, string body, MessageBoxButton buttonType = MessageBoxButton.OKCancel, MessageBoxImage imageType = MessageBoxImage.None, Action<MessageBoxResult>? resultAction = null)
+        {
+            OverlayMessageOkCancelTitle = title;
+            OverlayMessageOkCancelBody = body;
+            OverlayMessageOkCancelBodyTextBox.Text = body;
+            OverlayMessageOkCancelButtonType = buttonType;
+            OverlayMessageOkCancelImageType = imageType;
+            OverlayMessageOkCancelResultAction = resultAction;
+            _OverlayMessageOkCancelTaskCompletionSource = null;
+            OverlayMessageOkCancel.Visibility = Visibility.Visible;
+        }
+
+        public void ShowOverlayMessageOkCancelI18N(string titleKey, string bodyKey, MessageBoxButton buttonType, MessageBoxImage imageType, Action<MessageBoxResult>? resultAction, params object[] bodyReplacements)
+        {
+            string title = Utility.I18NString(titleKey);
+            string body = Utility.I18NString(bodyKey);
+
+            if (bodyReplacements.Length > 0)
+            {
+                body = string.Format(body, bodyReplacements);
+            }
+
+            ShowOverlayMessageOkCancel(title, body, buttonType, imageType, resultAction);
+        }
+
+        public void ShowOverlayMessageOkCancelI18N(string titleKey, string bodyKey, params object[] bodyReplacements)
+        {
+            ShowOverlayMessageOkCancelI18N(titleKey, bodyKey, MessageBoxButton.OKCancel, MessageBoxImage.None, null, bodyReplacements);
+        }
+
+        public Task<MessageBoxResult> ShowOverlayMessageOkCancelAsync(string title, string body, MessageBoxButton buttonType = MessageBoxButton.OKCancel, MessageBoxImage imageType = MessageBoxImage.None)
+        {
+            var tcs = new TaskCompletionSource<MessageBoxResult>();
+            _OverlayMessageOkCancelTaskCompletionSource = tcs;
+
+            OverlayMessageOkCancelTitle = title;
+            OverlayMessageOkCancelBody = body;
+            OverlayMessageOkCancelBodyTextBox.Text = body;
+            OverlayMessageOkCancelButtonType = buttonType;
+            OverlayMessageOkCancelImageType = imageType;
+            OverlayMessageOkCancelResultAction = null;
+            OverlayMessageOkCancel.Visibility = Visibility.Visible;
+
+            return tcs.Task;
+        }
+
+        public void ConfirmOverlayMessageOkCancel(object sender, RoutedEventArgs e)
+        {
+            MessageBoxResult result = MessageBoxResult.OK;
+            switch (OverlayMessageOkCancelButtonType)
+            {
+                case MessageBoxButton.YesNo:
+                case MessageBoxButton.YesNoCancel:
+                    result = MessageBoxResult.Yes;
+                    break;
+                default:
+                    result = MessageBoxResult.OK;
+                    break;
+            }
+
+            if (_OverlayMessageOkCancelTaskCompletionSource != null)
+            {
+                _OverlayMessageOkCancelTaskCompletionSource.SetResult(result);
+            }
+            else
+            {
+                OverlayMessageOkCancelResultAction?.Invoke(result);
+            }
+
+            HideOverlayMessageOkCancel();
+        }
+
+        public void CancelOverlayMessageOkCancel(object sender, RoutedEventArgs e)
+        {
+            MessageBoxResult result = MessageBoxResult.Cancel;
+            if (OverlayMessageOkCancelButtonType == MessageBoxButton.YesNo)
+            {
+                result = MessageBoxResult.No;
+            }
+
+            if (_OverlayMessageOkCancelTaskCompletionSource != null)
+            {
+                _OverlayMessageOkCancelTaskCompletionSource.SetResult(result);
+            }
+            else
+            {
+                OverlayMessageOkCancelResultAction?.Invoke(result);
+            }
+
+            HideOverlayMessageOkCancel();
+        }
+
+        public void NoOverlayMessageOkCancel(object sender, RoutedEventArgs e)
+        {
+            if (_OverlayMessageOkCancelTaskCompletionSource != null)
+            {
+                _OverlayMessageOkCancelTaskCompletionSource.SetResult(MessageBoxResult.No);
+            }
+            else
+            {
+                OverlayMessageOkCancelResultAction?.Invoke(MessageBoxResult.No);
+            }
+
+            HideOverlayMessageOkCancel();
+        }
+
+        private void HideOverlayMessageOkCancel()
+        {
+            OverlayMessageOkCancel.Visibility = Visibility.Collapsed;
+            OverlayMessageOkCancelTitle = string.Empty;
+            OverlayMessageOkCancelBody = string.Empty;
+            OverlayMessageOkCancelBodyTextBox.Text = string.Empty;
+            OverlayMessageOkCancelResultAction = null;
+            _OverlayMessageOkCancelTaskCompletionSource = null;
+            OverlayMessageOkCancelButtonType = MessageBoxButton.OKCancel;
+            OverlayMessageOkCancelImageType = MessageBoxImage.None;
+        }
+        #endregion
+
+        #region Config / Secret Tab Handling
+        private async void Reset2FA_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var result = System.Windows.MessageBox.Show(
-                    "This will erase your Two Factor Authentication Seed Key. Are you sure you want to continue?",
+                var result = await ShowOverlayMessageOkCancelAsync(
                     "Confirm 2FA Key Deletion",
+                    "This will erase your Two Factor Authentication Seed Key and Reset Cookies. Are you sure you want to continue?",
                     MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
+                    MessageBoxImage.Question);
 
-                if (result != MessageBoxResult.Yes)
-                    return;
+                if (result == MessageBoxResult.Yes)
+                {
+                    ConfigStore.DeleteSecret(CommonConst.Registry_VRChat_Web_2FactorKey);
+                    _serviceRegistry.GetVRChatAPIClient().DeleteCookies();
+                    Vr2FaBox.Password = string.Empty;
+                    Vr2FaBox.ToolTip = null;
 
-                ConfigStore.DeleteSecret(CommonConst.Registry_VRChat_Web_2FactorKey);
-                Vr2FaBox.Password = string.Empty;
-                Vr2FaBox.ToolTip = null;
-                System.Windows.MessageBox.Show("2FA key reset. Please re-enter your 2FA key or leave blank for Prompting of the One Time Codes.", "Reset 2FA", MessageBoxButton.OK, MessageBoxImage.Information);
+                    await ShowOverlayMessageOkCancelAsync(
+                        "2FA Key Reseted",
+                        "2FA key reset. Please re-enter your 2FA key or leave blank for Prompting of the One Time Codes.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show($"Failed to reset 2FA key: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "2FA Key Reset Error",
+                    $"Failed to reset 2FA key: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
         }
 
+        private void GistUrl_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            // Enable/disable the corresponding "Check Now" button based on whether there's text in the textbox
+            if (sender == avatarGistUrl)
+            {
+                avatarGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(avatarGistUrl.Text);
+            }
+            else if (sender == groupGistUrl)
+            {
+                groupGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(groupGistUrl.Text);
+            }
+            else if( sender == GithubGistUrl)
+            {
+                if (UseGistAutomation.IsChecked == true && !string.IsNullOrEmpty(GithubGistUrl.Text))
+                {
+                    avatarGistCheckButton.IsEnabled = true;
+                    groupGistCheckButton.IsEnabled = true;
+                }
+
+            }
+        }
+
+        private async void CheckAvatarGist_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string buttonContent = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.Checking");
+                avatarGistCheckButton.IsEnabled = false;
+                avatarGistCheckButton.Content = buttonContent;
+
+                await Task.Run(() => _serviceRegistry.ProcessAvatarGist());
+
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.CheckAvatarGist.Title",
+                    "MessageBox.CheckAvatarGist.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);                
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to process Avatar GIST");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.CheckAvatarGist_Error.Title",
+                    "MessageBox.CheckAvatarGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null,
+                    ex.Message);
+            }
+            finally
+            {
+                string buttonContent = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.CheckNow");
+                avatarGistCheckButton.Content = buttonContent;
+                avatarGistCheckButton.IsEnabled = true;
+            }
+        }
+
+        private async void CheckGroupGist_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (groupGistUrl.Text != null)
+                {
+                    string buttonContent = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Group.Checking");
+                    groupGistCheckButton.IsEnabled = false;
+                    groupGistCheckButton.Content = buttonContent;
+                    await _serviceRegistry.ProcessGroupGist(groupGistUrl.Text, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to process Group GIST");
+
+                string msgTitle = Utility.I18NString("MessageBox.CheckGroupGist_Error.Title");
+                string msgContent = Utility.I18NString("MessageBox.CheckGroupGist_Error.Content");
+
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.CheckGroupGist_Error.Title",
+                    "MessageBox.CheckGroupGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            finally
+            {
+                string buttonContent = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Group.CheckNow");
+                groupGistCheckButton.Content = buttonContent;
+                groupGistCheckButton.IsEnabled = true;
+            }
+        }
+
+        private async void ExportAvatarGist_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string result = await _serviceRegistry.GetAvatarManager().GetAvatarExport();
+
+                if( ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) && !string.IsNullOrEmpty(ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_PAT)) && !string.IsNullOrEmpty(ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID)))
+                {
+                    UpdateGist();
+                }
+
+                System.Windows.Clipboard.SetText(result);
+                logger.Info("Exported Avatar GIST data to clipboard");
+
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ExportAvatarGist.Title",
+                    "MessageBox.ExportAvatarGist.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);
+
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to export Avatar GIST data");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ExportAvatarGist_Error.Title",
+                    "MessageBox.ExportAvatarGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
+
+        private async void ExportGroupGist_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string result = await _serviceRegistry.GetGroupManager().GetGroupExport();
+                if (ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) && !string.IsNullOrEmpty(ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_PAT)) && !string.IsNullOrEmpty(ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID)))
+                {
+                    UpdateGist();
+                }
+
+                System.Windows.Clipboard.SetText(result);
+                logger.Info("Exported Group GIST data to clipboard");
+
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ExportGroupGist.Title",
+                    "MessageBox.ExportGroupGist.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);
+
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to export group GIST data");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ExportGroupGist_Error.Title",
+                    "MessageBox.ExportGroupGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
+
+        private async void UpdateGist()
+        {
+            try
+            {
+                List<GistFileUpdate> gistFiles = new List<GistFileUpdate>();
+                gistFiles.Add(new GistFileUpdate { Name = "Avatars.csv", content = await _serviceRegistry.GetAvatarManager().GetAvatarExport() });
+                gistFiles.Add(new GistFileUpdate { Name = "Groups.csv", content = await _serviceRegistry.GetGroupManager().GetGroupExport() });
+                await GithubClient.UpdateGist(
+                        ConfigStore.LoadSecret(CommonConst.Registry_Github_Gist_PAT),
+                        ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID),
+                        gistFiles);
+                logger.Info("Exported GIST data to GitHub Gist");
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to export GIST data");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.UpdateGist_Error.Title",
+                    "MessageBox.UpdateGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+
+            }
+        }
+        #endregion
+
+        #region Config / AI Config Tab Handling
         private async void SaveAIConfig_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -797,48 +2197,71 @@ namespace Tailgrab.PlayerManagement
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Prompt, VrOllamaPromptBox.Text ?? CommonConst.Default_Ollama_API_Prompt);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Image_Prompt, VrOllamaImagePromptBox.Text ?? CommonConst.Default_Ollama_API_Image_Prompt);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Ollama_API_Model, (string)VrOllamaModelBox.SelectedValue ?? CommonConst.Default_Ollama_API_Model);
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Ollama_API_Enabled, EnableOllama.IsChecked == true);
+
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_AI_MCP_Server_Enabled, StartMCPService.IsChecked == true);
+                ConfigStore.PutStoredKeyString(CommonConst.Registry_AI_MCP_Server_Port, MCPServerPort.Text ?? CommonConst.Default_AI_MCP_Server_Port);  
 
                 // Load available models from Ollama after saving credentials
                 await LoadOllamaModelsAsync();
 
-                System.Windows.MessageBox.Show("AI Configuration saved. Restart the Application for all changes to take effect.", "AI Config", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SaveAIConfig.Title",
+                    "MessageBox.SaveAIConfig.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show($"Failed to save AI configuration: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SaveAIConfig_Error.Title",
+                    "MessageBox.SaveAIConfig_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
         }
 
-        private void ResetOllama_Click(object sender, RoutedEventArgs e)
+        private async void ResetOllama_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var result = System.Windows.MessageBox.Show(
-                    "This will erase your Ollama Configuration. Are you sure you want to continue?",
+                var result = await ShowOverlayMessageOkCancelAsync(
                     "Confirm Ollama Configuration Deletion",
+                    "This will erase your Ollama Configuration. Are you sure you want to continue?",
                     MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning);
+                    MessageBoxImage.Question);
 
-                if (result != MessageBoxResult.Yes)
-                    return;
+                if (result == MessageBoxResult.Yes)
+                {
+                    ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Key);
+                    ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Endpoint);
+                    ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Model);
+                    VrOllamaBox.ToolTip = null;
+                    VrOllamaBox.Password = string.Empty;
+                    VrOllamaEndpointBox.Text = string.Empty;
+                    VrOllamaModelBox.SelectedValue = null;
 
-
-                ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Key);
-                ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Endpoint);
-                ConfigStore.DeleteSecret(CommonConst.Registry_Ollama_API_Model);
-                VrOllamaBox.ToolTip = null;
-                VrOllamaBox.Password = string.Empty;
-                VrOllamaEndpointBox.Text = string.Empty;
-                VrOllamaModelBox.SelectedValue = null;
-                System.Windows.MessageBox.Show("Ollama Configuration reset. Please re-enter your API key or leave blank for no Profile & Image AI Evalutation.", "Reset Ollama Configuration", MessageBoxButton.OK, MessageBoxImage.Information);
+                    await ShowOverlayMessageOkCancelAsync(
+                        "Ollama Configuration Reset",
+                        "Ollama Configuration reset. Please re-enter your API key or leave blank for no Profile & Image AI Evaluation.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show($"Failed to reset Ollama Configuration: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ResetOllama_Error.Title",
+                    "MessageBox.ResetOllama_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
         }
-
-
 
         private async Task LoadOllamaModelsAsync()
         {
@@ -870,10 +2293,15 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to load Ollama models");
-                System.Windows.MessageBox.Show($"Failed to load Ollama models: {ex.Message}", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.LoadOllamaModels_Error.Title",
+                    "MessageBox.LoadOllamaModels_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning,
+                    null,
+                    ex.Message);
             }
         }
-
 
         private void UpdateCanTestProfilePrompt()
         {
@@ -900,7 +2328,12 @@ namespace Tailgrab.PlayerManagement
 
                 if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(prompt) || string.IsNullOrEmpty(model))
                 {
-                    System.Windows.MessageBox.Show("Please ensure User ID, Prompt, and Model are specified.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.TestProfilePrompt_Validation.Title",
+                        "MessageBox.TestProfilePrompt_Validation.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        null);
                     return;
                 }
 
@@ -918,7 +2351,13 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to test profile prompt");
-                System.Windows.MessageBox.Show($"Failed to test profile prompt: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.TestProfilePrompt_Error.Title",
+                    "MessageBox.TestProfilePrompt_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
             finally
             {
@@ -948,13 +2387,7 @@ namespace Tailgrab.PlayerManagement
                     TestImageAIEvalItems.Clear();
 
                     // Get test images from the test-images folder
-                    List<string> testImages = tailgrab.Common.TestImageManager.GetAvailableImages();
-
-                    // TODO: Implement actual AI image prompt testing logic
-                    // This would typically:
-                    // 1. Load each test image from the test-images folder
-                    // 2. Send to Ollama for evaluation with the configured prompt
-                    // 3. Populate TestImageAIEvalItems with results
+                    List<string> testImages = Tailgrab.Common.TestImageManager.GetAvailableImages();
 
                     // Stub implementation - create placeholder items
                     foreach (string imageName in testImages)
@@ -970,7 +2403,7 @@ namespace Tailgrab.PlayerManagement
                             {
                                 ImagePath = imagePath,
                                 AIEvaluation = evaluation,
-                                AlertInfo = AIEvalutionEnumMapper.MapEnumToAlertDisplayItem(AIEvalutionEnumMapper.MapEvaluationToEnum(evaluation))
+                                AlertInfo = AIEvalutionEnumMapper.MapEnumToAlertDisplayItem(evaluation)
                             };
 
                             TestImageAIEvalItems.Add(item);
@@ -983,7 +2416,13 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to process AI image prompt test");
-                System.Windows.MessageBox.Show($"Failed to load test images: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.TestImagePrompt_Error.Title",
+                    "MessageBox.TestImagePrompt_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
         }
 
@@ -1002,13 +2441,17 @@ namespace Tailgrab.PlayerManagement
 
             return null;
         }
+        #endregion
 
+        #region Test Image Evaluation Overlay Handling
         private void CloseTestImageEval_Click(object sender, RoutedEventArgs e)
         {
             OverlayTestImageEval.Visibility = Visibility.Collapsed;
             TestImageAIEvalItems.Clear();
         }
+        #endregion
 
+        #region Test Image Evaluation Handling
         private async void TestImagePrompt_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -1024,403 +2467,20 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to test image prompt");
-                System.Windows.MessageBox.Show($"Failed to test image prompt: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.TestImagePrompt_Error.Title",
+                    "MessageBox.TestImagePrompt_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
             finally
             {
                 TestImagePromptButton.IsEnabled = true;
             }
         }
-
-
-        private void SaveAlerts_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                // Avatar Alerts
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)AvatarWarnSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)AvatarNuisanceSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)AvatarCrasherSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)AvatarWarnColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)AvatarNuisanceColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Avatar_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)AvatarCrasherColor.SelectedValue);
-
-                // Group Alerts
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)GroupWarnSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)GroupNuisanceSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)GroupCrasherSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)GroupWarnColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)GroupNuisanceColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)GroupCrasherColor.SelectedValue);
-
-                // Group Alerts
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Sound_Alert_Key, (string)ProfileWarnSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Sound_Alert_Key, (string)ProfileNuisanceSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Sound_Alert_Key, (string)ProfileCrasherSound.SelectedValue);
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch, CommonConst.Color_Alert_Key, (string)ProfileWarnColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance, CommonConst.Color_Alert_Key, (string)ProfileNuisanceColor.SelectedValue);
-                SetAlertKeyString(CommonConst.Profile_Alert_Key, AlertTypeEnum.Crasher, CommonConst.Color_Alert_Key, (string)ProfileCrasherColor.SelectedValue);
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show($"Failed to save configuration: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private void TestSound_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is System.Windows.Controls.Button button && button.Tag is string soundName)
-            {
-                SoundManager.PlaySound(soundName);
-            }
-        }
-
-        private void GistUrl_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            // Enable/disable the corresponding "Check Now" button based on whether there's text in the textbox
-            if (sender == avatarGistUrl)
-            {
-                avatarGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(avatarGistUrl.Text);
-            }
-            else if (sender == groupGistUrl)
-            {
-                groupGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(groupGistUrl.Text);
-            }
-        }
-
-        private async void CheckAvatarGist_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                avatarGistCheckButton.IsEnabled = false;
-                avatarGistCheckButton.Content = "Checking...";
-
-                await Task.Run(() => _serviceRegistry.ProcessAvatarGist());
-
-                System.Windows.MessageBox.Show("Avatar GIST list processing in the background.", "Check Avatar GIST", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to process Avatar GIST");
-                System.Windows.MessageBox.Show($"Failed to process Avatar GIST: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                avatarGistCheckButton.Content = "Check Now";
-                avatarGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(avatarGistUrl.Text);
-            }
-        }
-
-        private async void CheckGroupGist_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (groupGistUrl.Text != null)
-                {
-                    groupGistCheckButton.IsEnabled = false;
-                    groupGistCheckButton.Content = "Checking...";
-                    //System.Windows.MessageBox.Show("Group GIST list processing in the background.", "Check Group GIST", MessageBoxButton.OK, MessageBoxImage.Information);
-                    await _serviceRegistry.ProcessGroupGist(groupGistUrl.Text, true);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to process Group GIST");
-                System.Windows.MessageBox.Show($"Failed to process Group GIST: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                groupGistCheckButton.Content = "Check Now";
-                groupGistCheckButton.IsEnabled = !string.IsNullOrWhiteSpace(groupGistUrl.Text);
-            }
-        }
-
-        private void ExportAvatarGist_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var context = _serviceRegistry.GetDBContext();
-                if (context == null)
-                {
-                    System.Windows.MessageBox.Show("Database context is not available.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
-                }
-
-                var avatarInfos = context.AvatarInfos
-                    .Where(a => a.AlertType > AlertTypeEnum.None)
-                    .OrderBy(a => a.AvatarName)
-                    .ToList();
-
-                if (avatarInfos.Count == 0)
-                {
-                    System.Windows.MessageBox.Show("No avatars with alerts found to export.", "Export to Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
-
-                var sb = new StringBuilder();
-                foreach (var avatar in avatarInfos)
-                {
-                    string alertTypeString = avatar.AlertType switch
-                    {
-                        AlertTypeEnum.Watch => "Watch",
-                        AlertTypeEnum.Nuisance => "Nuisance",
-                        AlertTypeEnum.Crasher => "Crasher",
-                        _ => "NONE"
-                    };
-
-                    sb.AppendLine($"\"{avatar.AvatarId}\",\"{avatar.AvatarName}\",\"{alertTypeString}\"");
-                }
-
-                string result = sb.ToString();
-                System.Windows.Clipboard.SetText(result);
-
-                System.Windows.MessageBox.Show($"Exported {avatarInfos.Count} Avatar(s) to clipboard.", "Export to Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to export Avatar GIST data");
-                System.Windows.MessageBox.Show($"Failed to export Avatar data: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private void ExportGroupGist_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var context = _serviceRegistry.GetDBContext();
-                if (context == null)
-                {
-                    System.Windows.MessageBox.Show("Database context is not available.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
-                }
-
-                var groupInfos = context.GroupInfos
-                    .Where(g => g.AlertType > AlertTypeEnum.None)
-                    .OrderBy(g => g.GroupName)
-                    .ToList();
-
-                if (groupInfos.Count == 0)
-                {
-                    System.Windows.MessageBox.Show("No Groups with alerts found to export.", "Export to Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
-
-                var sb = new StringBuilder();
-                foreach (var group in groupInfos)
-                {
-                    string alertTypeString = group.AlertType switch
-                    {
-                        AlertTypeEnum.Watch => "Watch",
-                        AlertTypeEnum.Nuisance => "Nuisance",
-                        AlertTypeEnum.Crasher => "Crasher",
-                        _ => "NONE"
-                    };
-
-                    sb.AppendLine($"\"{group.GroupId}\",\"{group.GroupName}\",\"{alertTypeString}\"");
-                }
-
-                string result = sb.ToString();
-                System.Windows.Clipboard.SetText(result);
-
-                System.Windows.MessageBox.Show($"Exported {groupInfos.Count} group(s) to clipboard.", "Export to Clipboard", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to export group GIST data");
-                System.Windows.MessageBox.Show($"Failed to export group data: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private static void SetAlertKeyString(string alertKey, AlertTypeEnum alertType, string subType, object value)
-        {
-            string key = CommonConst.ConfigRegistryPath + "\\" + alertKey + "\\" + alertType.ToString();
-
-            if (value is string stringValue && !string.IsNullOrEmpty(stringValue))
-            {
-                ConfigStore.PutStoredKeyString(key, subType, stringValue);
-            }
-            else
-            {
-                ConfigStore.RemoveStoredKeyString(key, subType);
-            }
-
-        }
-
-        private static string? GetAlertKeyString(string alertKey, AlertTypeEnum alertType, string subType)
-        {
-            string key = CommonConst.ConfigRegistryPath + "\\" + alertKey + "\\" + alertType.ToString();
-
-            return ConfigStore.GetStoredKeyString(key, subType);
-        }
-
-        private void LoadHighlightColors()
-        {
-            try
-            {
-                UpdateAlertColorOptions();
-
-                // Load colors from registry or use defaults
-                var normalBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background) ?? CommonConst.Default_HighlightClass_Normal_Background;
-                var normalFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground) ?? CommonConst.Default_HighlightClass_Normal_Foreground;
-                var friendBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background) ?? CommonConst.Default_HighlightClass_Friend_Background;
-                var friendFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground) ?? CommonConst.Default_HighlightClass_Friend_Foreground;
-                var class01Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background) ?? CommonConst.Default_HighlightClass_Class01_Background;
-                var class01Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground) ?? CommonConst.Default_HighlightClass_Class01_Foreground;
-                var class02Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background) ?? CommonConst.Default_HighlightClass_Class02_Background;
-                var class02Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground) ?? CommonConst.Default_HighlightClass_Class02_Foreground;
-                var class03Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background) ?? CommonConst.Default_HighlightClass_Class03_Background;
-                var class03Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground) ?? CommonConst.Default_HighlightClass_Class03_Foreground;
-                var class04Bg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background) ?? CommonConst.Default_HighlightClass_Class04_Background;
-                var class04Fg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground) ?? CommonConst.Default_HighlightClass_Class04_Foreground;
-                var selectedBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background) ?? CommonConst.Default_HighlightClass_Selected_Background;
-                var selectedFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground) ?? CommonConst.Default_HighlightClass_Selected_Foreground;
-                var mouseOverBg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Background) ?? CommonConst.Default_HighlightClass_MouseOver_Background;
-                var mouseOverFg = ConfigStore.GetStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Foreground) ?? CommonConst.Default_HighlightClass_MouseOver_Foreground;
-
-                // Set the brush properties
-                var converter = new BrushConverter();
-                NormalBackground = (System.Windows.Media.Brush)converter.ConvertFromString(normalBg)!;
-                NormalForeground = (System.Windows.Media.Brush)converter.ConvertFromString(normalFg)!;
-                FriendBackground = (System.Windows.Media.Brush)converter.ConvertFromString(friendBg)!;
-                FriendForeground = (System.Windows.Media.Brush)converter.ConvertFromString(friendFg)!;
-                Class01Background = (System.Windows.Media.Brush)converter.ConvertFromString(class01Bg)!;
-                Class01Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class01Fg)!;
-                Class02Background = (System.Windows.Media.Brush)converter.ConvertFromString(class02Bg)!;
-                Class02Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class02Fg)!;
-                Class03Background = (System.Windows.Media.Brush)converter.ConvertFromString(class03Bg)!;
-                Class03Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class03Fg)!;
-                Class04Background = (System.Windows.Media.Brush)converter.ConvertFromString(class04Bg)!;
-                Class04Foreground = (System.Windows.Media.Brush)converter.ConvertFromString(class04Fg)!;
-                SelectedBackground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedBg)!;
-                SelectedForeground = (System.Windows.Media.Brush)converter.ConvertFromString(selectedFg)!;
-                MouseOverBackground = (System.Windows.Media.Brush)converter.ConvertFromString(mouseOverBg)!;
-                MouseOverForeground = (System.Windows.Media.Brush)converter.ConvertFromString(mouseOverFg)!;
-
-                // Set selected options in ComboBoxes
-                SelectedNormalBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(normalBg, StringComparison.OrdinalIgnoreCase));
-                SelectedNormalForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(normalFg, StringComparison.OrdinalIgnoreCase));
-                SelectedFriendBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(friendBg, StringComparison.OrdinalIgnoreCase));
-                SelectedFriendForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(friendFg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass01Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class01Bg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass01Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class01Fg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass02Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class02Bg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass02Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class02Fg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass03Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class03Bg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass03Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class03Fg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass04Background = ColorOptions.FirstOrDefault(c => c.Value.Equals(class04Bg, StringComparison.OrdinalIgnoreCase));
-                SelectedClass04Foreground = ColorOptions.FirstOrDefault(c => c.Value.Equals(class04Fg, StringComparison.OrdinalIgnoreCase));
-                SelectedSelectedBackground = ColorOptions.FirstOrDefault(c => c.Value.Equals(selectedBg, StringComparison.OrdinalIgnoreCase));
-                SelectedSelectedForeground = ColorOptions.FirstOrDefault(c => c.Value.Equals(selectedFg, StringComparison.OrdinalIgnoreCase));
-
-                // Need to update alert color options after loading new colors to ensure they reflect in the ComboBoxes
-                UpdateAlertColorOptions();
-                UpdateAlertComboBoxValues();
-
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to load highlight colors");
-            }
-        }
-
-        private void UpdateAlertColorOptions()
-        {
-            AlertColorOptions.Clear();
-            AlertColorOptions.Add(new AlertColorOption("*NONE", "Normal", NormalBackground, NormalForeground));
-            AlertColorOptions.Add(new AlertColorOption("Class 1", "Class01", Class01Background, Class01Foreground));
-            AlertColorOptions.Add(new AlertColorOption("Class 2", "Class02", Class02Background, Class02Foreground));
-            AlertColorOptions.Add(new AlertColorOption("Class 3", "Class03", Class03Background, Class03Foreground));
-            AlertColorOptions.Add(new AlertColorOption("Class 4", "Class04", Class04Background, Class04Foreground));
-        }
-
-        private void SaveColors_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                // Save all color settings to registry
-                if (SelectedNormalBackground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background, SelectedNormalBackground.Value);
-                if (SelectedNormalForeground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground, SelectedNormalForeground.Value);
-                if (SelectedFriendBackground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background, SelectedFriendBackground.Value);
-                if (SelectedFriendForeground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground, SelectedFriendForeground.Value);
-                if (SelectedClass01Background != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background, SelectedClass01Background.Value);
-                if (SelectedClass01Foreground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground, SelectedClass01Foreground.Value);
-                if (SelectedClass02Background != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background, SelectedClass02Background.Value);
-                if (SelectedClass02Foreground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground, SelectedClass02Foreground.Value);
-                if (SelectedClass03Background != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background, SelectedClass03Background.Value);
-                if (SelectedClass03Foreground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground, SelectedClass03Foreground.Value);
-                if (SelectedClass04Background != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background, SelectedClass04Background.Value);
-                if (SelectedClass04Foreground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground, SelectedClass04Foreground.Value);
-                if (SelectedSelectedBackground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background, SelectedSelectedBackground.Value);
-                if (SelectedSelectedForeground != null)
-                    ConfigStore.PutStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground, SelectedSelectedForeground.Value);
-
-                // Reload colors with new settings
-                LoadHighlightColors();
-
-                System.Windows.MessageBox.Show("Color settings saved successfully. Changes are applied immediately.", "Colors Saved", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to save color settings");
-                System.Windows.MessageBox.Show($"Failed to save color settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private void ResetColors_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var result = System.Windows.MessageBox.Show(
-                    "Are you sure you want to reset all colors to their default values?",
-                    "Reset Colors",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (result == MessageBoxResult.Yes)
-                {
-                    // Remove all color settings from registry
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Normal_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Friend_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class01_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class02_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class03_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Class04_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_Selected_Foreground);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Background);
-                    ConfigStore.RemoveStoredKeyString(CommonConst.Registry_HighlightClass_MouseOver_Foreground);
-
-                    // Reload colors with defaults
-                    LoadHighlightColors();
-
-                    System.Windows.MessageBox.Show("Colors reset to defaults successfully.", "Colors Reset", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to reset color settings");
-                System.Windows.MessageBox.Show($"Failed to reset color settings: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
+        #endregion
 
         private void StatusBarTimer_Tick(object? sender, EventArgs e)
         {
@@ -1443,7 +2503,7 @@ namespace Tailgrab.PlayerManagement
                     if (WorldId != currentSession.WorldId || InstanceId != currentSession.InstanceId)
                     {
                         WorldId = currentSession.WorldId ?? string.Empty;
-                        InstanceId = currentSession.InstanceId ?? string.Empty;
+                        InstanceId = currentSession.ToStatusString();
                     }
 
                     // Update elapsed time
@@ -1531,6 +2591,11 @@ namespace Tailgrab.PlayerManagement
             if (vm != null)
             {
                 vm.UpdateFrom(p);
+                if( vm.IsSelected)
+                {
+                    _selectedActive = vm;
+                    ActiveListView.ScrollIntoView(vm);
+                }
             }
             else
             {
@@ -1665,6 +2730,16 @@ namespace Tailgrab.PlayerManagement
             UpdateHeaderSortIndicator(header, view, property);
         }
 
+        private void ActiveListView_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            // Reset IsSelected for all players when user scrolls
+            foreach (var player in ActivePlayers)
+            {
+                player.IsSelected = false;
+            }
+            SelectedActive = null;
+        }
+
         private void CopyPlayer_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not System.Windows.Controls.Button btn) return;
@@ -1787,6 +2862,23 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void ActiveBanAvatars_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedActive != null)
+            {
+                PlayerViewModel pvm = SelectedActive;
+                foreach (PlayerViewModel pvm2 in ActivePlayers)
+                {
+                    if( pvm.AvatarName.Equals(pvm2.AvatarName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Ban each user with the same Avatar
+                        BanMgmtBanAllGroups(pvm2.UserId);
+                    }
+                }
+            }
+        }
+
+
         private void ActiveViewUserGroups_Click(object sender, RoutedEventArgs e)
         {
 
@@ -1807,7 +2899,12 @@ namespace Tailgrab.PlayerManagement
             }
             else
             {
-                System.Windows.MessageBox.Show("Please select a player first.", "No Player Selected", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.PastViewGroups_Validation.Title",
+                    "MessageBox.PastViewGroups_Validation.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    null);
             }
         }
 
@@ -1826,8 +2923,13 @@ namespace Tailgrab.PlayerManagement
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Failed to open Report Profile overlay");
-                    System.Windows.MessageBox.Show($"Failed to open Report Profile overlay: {ex.Message}",
-                        "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.ReportPlayer_Error.Title",
+                        "MessageBox.ReportPlayer_Error.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error,
+                        null,
+                        ex.Message);
                 }
             }
         }
@@ -1862,6 +2964,32 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void ViewModerationReports_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not System.Windows.Documents.Hyperlink hyperlink) return;
+
+            // The DataContext should be the PlayerViewModel
+            if (hyperlink.DataContext is UserInfoViewModel pvm)
+            {
+                string userId = pvm.UserId;
+                SwitchToModerationReportsTab(sender, userId);
+            }
+        }
+
+        private void SwitchToModerationReportsTab(object sender, string userId)
+        {
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                // Set the user ID in Moderation Reports tab
+                ModerationUserIdFilterBox.Text = userId;
+
+                // Activate the Moderation Reports tab (index 4) in main TabControl
+                MainTabControl.SelectedIndex = 4;
+
+                // Call the apply filter function
+                ModerationDbApplyFilter_Click(sender, null);
+            }
+        }
 
         private void BanAvatarOwner_Click(object sender, RoutedEventArgs e)
         {
@@ -1885,8 +3013,119 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void GroupCheckAvatars_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string userId = BanMgmtGroupOwnerId.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.UserValidation_Error1.Title",
+                        "MessageBox.UserValidation_Error1.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        null);
+                    return;
+                }
+
+                if (!userId.StartsWith("usr_"))
+                {
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.UserValidation_Error2.Title",
+                        "MessageBox.UserValidation_Error2.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        null);
+                    return;
+                }
+
+                // Get display name if user is already loaded, otherwise use userId
+                string displayName = BanMgmtGroupOwner.Text ?? userId;
+
+                // Call ShowUserAvatarsOverlay with the userId and display name
+                ShowUserAvatarsOverlay(userId, displayName);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error checking groups for user");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.CheckUserAvatars_Error.Title",
+                    "MessageBox.CheckUserAvatars_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
+        private void ReportGroup_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string groupId = BanMgmtGroupId.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(groupId))
+                {
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.GroupValidation_Error1.Title",
+                        "MessageBox.GroupValidation_Error1.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        null);
+                    return;
+                }
+
+                if (!groupId.StartsWith("grp_"))
+                {
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.GroupValidation_Error2.Title",
+                        "MessageBox.GroupValidation_Error2.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning,
+                        null);
+                    return;
+                }
+
+                // Get display name if user is already loaded, otherwise use userId
+                string displayName = BanMgmtGroupName.Text ?? groupId;
+
+                // Call ShowGroupReportOverlay with the groupId and display name
+                //ShowGroupReportOverlay(groupId, displayName);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error Reporting Group");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ReportGroup_Error.Title",
+                    "MessageBox.ReportGroup_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
+
+        private void ReportAvatar_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not System.Windows.Controls.Button btn) return;
+
+            // Find the DataContext for the row (should be PlayerViewModel)
+            if (btn.DataContext is UserAvatarViewModel uavm)
+            {
+                string avatarId = uavm.AvatarId;
+                ReportAvatar(avatarId);
+            }
+        }
+
         private void ShowProfileReportOverlay(string userId)
         {
+            if (string.IsNullOrEmpty(userId))
+            {
+                OverlayProfileReportDescriptionTextBox.Text = string.Empty;
+                return;
+            }
+
             // Populate the overlay fields
             OverlayProfileReportUserIdTextBox.Text = userId.Trim();
 
@@ -1894,33 +3133,27 @@ namespace Tailgrab.PlayerManagement
             OverlayProfileReportReasonComboBox.ItemsSource = ProfileReportReasonsOptions;
             OverlayProfileReportReasonComboBox.SelectedIndex = 0;
 
-            if (string.IsNullOrEmpty(userId))
+            try
             {
-                OverlayProfileReportDescriptionTextBox.Text = string.Empty;
-            }
-            else
-            {
-                try
-                {
-                    // Get the player from PlayerManager
-                    Player? player = PlayerManager.GetPlayerByUserId(userId);
+                // Get the player from PlayerManager
+                Player? player = PlayerManager.GetPlayerByUserId(userId);
 
-                    if (player != null && !string.IsNullOrEmpty(player.AIEval))
-                    {
-                        OverlayProfileReportDescriptionTextBox.Text = player.AIEval;
-                        logger.Debug($"Loaded AI evaluation for user: {userId}");
-                    }
-                    else
-                    {
-                        OverlayProfileReportDescriptionTextBox.Text = "No AI evaluation available for this user.";
-                        logger.Debug($"No AI evaluation found for user: {userId}");
-                    }
-                }
-                catch (Exception ex)
+                if (player != null)
                 {
-                    logger.Error(ex, $"Error loading AI evaluation for user: {userId}");
-                    OverlayProfileReportDescriptionTextBox.Text = $"Error loading AI evaluation: {ex.Message}";
+                    string baseReport = player.ToReportString();
+                    OverlayProfileReportDescriptionTextBox.Text = baseReport;
+                    logger.Debug($"Loaded AI evaluation for user: {userId}");
                 }
+                else
+                {
+                    OverlayProfileReportDescriptionTextBox.Text = "No Player in recent session.";
+                    logger.Debug($"No AI evaluation found for user: {userId}");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"Error loading AI evaluation for user: {userId}");
+                OverlayProfileReportDescriptionTextBox.Text = $"Error loading AI evaluation: {ex.Message}";
             }
 
             // Clear any validation errors
@@ -1989,13 +3222,18 @@ namespace Tailgrab.PlayerManagement
                 OverlayProfileReportSubmitButton.IsEnabled = false;
 
                 // Call the method that will handle the future web service call
-                bool success = await SubmitProfileReport(userId, category, reportReason, reportDescription);
+                bool success = await _serviceRegistry.GetModerationManager().SubmitProfileReport(userId, category, reportReason, reportDescription);
 
                 // Show success message
                 if (!success)
                 {
-                    System.Windows.MessageBox.Show("Failed to submit report. Please try again later.", "Error",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.SubmitReportPlayer_Error.Title",
+                        "MessageBox.SubmitReportPlayer_Error.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error,
+                        null,
+                        "Success == false");
                     OverlayProfileReportSubmitButton.IsEnabled = true;
                     return;
                 }
@@ -2014,8 +3252,13 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to submit profile report");
-                System.Windows.MessageBox.Show($"Failed to submit report: {ex.Message}",
-                    "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SubmitReportPlayer_Error.Title",
+                    "MessageBox.SubmitReportPlayer_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
             finally
             {
@@ -2023,38 +3266,166 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        // Reusable method to submit profile report - can be called from other places in the future if needed
-        private async Task<bool> SubmitProfileReport(string userId, string category, string reportReason, string reportDescription)
+        private void ReportAvatar(string avatarId)
         {
-            bool success = true;
-            ModerationReportPayload rpt = new()
+            try
             {
-                Type = "user",
-                Category = "profile",
-                Reason = reportReason,
-                ContentId = userId,
-                Description = reportDescription
-            };
+                ShowAvatarReportOverlay(avatarId);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to open Report Avatar overlay");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ReportAvatar_Error.Title",
+                    "MessageBox.ReportAvatar_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+        }
 
-            ModerationReportDetails rptDtls = new()
-            {
-                InstanceType = "Group Public",
-                InstanceAgeGated = false
-            };
-            rpt.Details = [rptDtls];
+        private void ShowAvatarReportOverlay(string avatarId)
+        {
+            // Populate the overlay fields
+            OverlayAvatarReportAvatarIdTextBox.Text = avatarId.Trim();
 
-            ModerationReportResponse? response = await _serviceRegistry.GetVRChatAPIClient().SubmitModerationReportAsync(rpt);
-            if (response != null)
+            // Setup report reasons for avatar (includes Child Exploitation)
+            OverlayAvatarReportReasonComboBox.ItemsSource = AvatarReportReasonsOptions;
+            OverlayAvatarReportReasonComboBox.SelectedIndex = 5;
+
+            if (string.IsNullOrEmpty(avatarId))
             {
-                logger.Info($"Profile Report submitted - UserId: {userId}, Category: {category}, ReportReason: {reportReason}, Description: {reportDescription}");
-                await _serviceRegistry.GetPlayerManager().SaveModerationReport(rpt, response, userId, false);    
+                OverlayAvatarReportDescriptionTextBox.Text = string.Empty;
             }
             else
             {
-                logger.Warn($"Failed to submit profile report - UserId: {userId}, Category: {category}, ReportReason: {reportReason}, Description: {reportDescription}");
-                success = false;
+                try
+                {
+                    // Get the avatar from ServiceRegistry
+                    Result<Avatar?> result = _serviceRegistry.GetVRChatAPIClient().GetAvatarById(avatarId);
+
+                    if (result.Value != null)
+                    {
+                        OverlayAvatarReportDescriptionTextBox.Text = $"{result.Value.Name} by \"{result.Value.AuthorName}\"\nID: {result.Value.Id}\n{result.Value.Description}";
+                        logger.Debug($"Loaded Base Description for avatar: {avatarId}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, $"Error loading Base Description  for avatar: {avatarId}");
+                    OverlayAvatarReportDescriptionTextBox.Text = $"Error loading Base Description: {ex.Message}";
+                }
             }
-            return success;
+
+            // Clear any validation errors
+            ClearAvatarReportValidationErrors();
+
+            // Show the overlay
+            OverlayAvatarReport.Visibility = Visibility.Visible;
+        }
+
+        private void ClearAvatarReportValidationErrors()
+        {
+            // Reset AvatarID field
+            OverlayAvatarReportAvatarIdTextBox.BorderBrush = System.Windows.SystemColors.ControlDarkBrush;
+            OverlayAvatarReportAvatarIdTextBox.BorderThickness = new Thickness(1);
+            OverlayAvatarReportAvatarIdError.Visibility = Visibility.Collapsed;
+        }
+
+        private bool ValidateAvatarReportFields()
+        {
+            bool isValid = true;
+
+            // Clear any previous validation errors first
+            ClearAvatarReportValidationErrors();
+
+            // Validate Avatar ID
+            if (string.IsNullOrWhiteSpace(OverlayAvatarReportAvatarIdTextBox.Text))
+            {
+                OverlayAvatarReportAvatarIdTextBox.BorderBrush = new SolidColorBrush(Colors.Yellow);
+                OverlayAvatarReportAvatarIdTextBox.BorderThickness = new Thickness(3);
+                OverlayAvatarReportAvatarIdError.Visibility = Visibility.Visible;
+                isValid = false;
+            }
+
+            return isValid;
+        }
+
+        private void OverlayAvatarReportCancel_Click(object sender, RoutedEventArgs e)
+        {
+            // Hide the overlay
+            OverlayAvatarReport.Visibility = Visibility.Collapsed;
+
+            // Clear the fields
+            OverlayAvatarReportAvatarIdTextBox.Text = string.Empty;
+            OverlayAvatarReportDescriptionTextBox.Text = string.Empty;
+
+            // Clear validation errors
+            ClearAvatarReportValidationErrors();
+        }
+
+        private async void OverlayAvatarReportSubmit_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // Validate required fields
+                if (!ValidateAvatarReportFields())
+                {
+                    return;
+                }
+
+                string avatarId = OverlayAvatarReportAvatarIdTextBox.Text.Trim();
+                string category = OverlayAvatarReportCategoryTextBox.Text;
+                string reportReason = OverlayAvatarReportReasonComboBox.SelectedValue?.ToString() ?? string.Empty;
+                string reportDescription = OverlayAvatarReportDescriptionTextBox.Text;
+
+                // Disable the submit button to prevent double-submission
+                OverlayAvatarReportSubmitButton.IsEnabled = false;
+
+                // Call the method that will handle the future web service call
+                bool success = await _serviceRegistry.GetModerationManager().SubmitAvatarReport(avatarId, category, reportReason, reportDescription);
+
+                // Show success message
+                if (!success)
+                {
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.SubmitReportAvatar_Error.Title",
+                        "MessageBox.SubmitReportAvatar_Error.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error,
+                        null,
+                        "Success == False");
+                    OverlayAvatarReportSubmitButton.IsEnabled = true;
+                    return;
+                }
+
+                // Hide the overlay
+                OverlayAvatarReport.Visibility = Visibility.Collapsed;
+
+                // Clear the fields
+                OverlayAvatarReportAvatarIdTextBox.Text = string.Empty;
+                OverlayAvatarReportDescriptionTextBox.Text = string.Empty;
+
+                // Clear validation errors
+                ClearAvatarReportValidationErrors();
+
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to submit avatar report");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SubmitReportAvatar_Error.Title",
+                    "MessageBox.SubmitReportAvatar_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
+            }
+            finally
+            {
+                OverlayAvatarReportSubmitButton.IsEnabled = true;
+            }
         }
         #endregion
 
@@ -2089,15 +3460,21 @@ namespace Tailgrab.PlayerManagement
             // Find the DataContext for the row (should be PlayerViewModel)
             if (btn.DataContext is PlayerViewModel pvm)
             {
+                string userId = pvm.UserId;
                 try
                 {
-                    ShowProfileReportOverlayPast(pvm);
+                    ShowProfileReportOverlay(userId);
                 }
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Failed to open Report Profile overlay");
-                    System.Windows.MessageBox.Show($"Failed to open Report Profile overlay: {ex.Message}",
-                        "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.ReportPlayer_Error.Title",
+                        "MessageBox.ReportPlayer_Error.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error,
+                        null,
+                        ex.Message);
                 }
             }
         }
@@ -2124,108 +3501,6 @@ namespace Tailgrab.PlayerManagement
                 BanMgmtLoadUser_Click(sender, e);
             }
         }
-
-
-        private void ShowProfileReportOverlayPast(PlayerViewModel pvm)
-        {
-            // Populate the overlay fields
-            ProfilePastReportUserId.Text = pvm.UserId;
-            // Setup report reasons for profile (includes Child Exploitation)
-
-            ProfilePastReportReason.ItemsSource = ProfileReportReasonsOptions;
-            ProfilePastReportReason.SelectedIndex = 0;
-
-            if (string.IsNullOrEmpty(pvm.UserId))
-            {
-                ProfilePastReportDescription.Text = string.Empty;
-            }
-            else
-            {
-                try
-                {
-                    if (!string.IsNullOrEmpty(pvm.AIEval))
-                    {
-                        ProfilePastReportDescription.Text = pvm.AIEval;
-                        ProfilePastReportReason.SelectedIndex = 0;
-                        logger.Debug($"Loaded AI evaluation for user: {pvm.UserId}");
-                    }
-                    else
-                    {
-                        ProfilePastReportDescription.Text = "No AI evaluation available for this user.";
-                        logger.Debug($"No AI evaluation found for user: {pvm.UserId}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"Error loading AI evaluation for user: {pvm.UserId}");
-                    ProfilePastReportDescription.Text = $"Error loading AI evaluation: {ex.Message}";
-                }
-            }
-
-            // Show the overlay
-            ProfilePastReportOverlay.Visibility = Visibility.Visible;
-        }
-
-        private void OverlayProfileReportPastCancel_Click(object sender, RoutedEventArgs e)
-        {
-            // Hide the overlay
-            ProfilePastReportOverlay.Visibility = Visibility.Collapsed;
-
-            // Clear the fields
-            ProfilePastReportUserId.Text = string.Empty;
-            ProfilePastReportDescription.Text = string.Empty;
-
-            // Clear validation errors
-            ClearProfileReportValidationErrors();
-        }
-
-        private async void OverlayProfileReportPastSubmit_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                string userId = ProfilePastReportUserId.Text.Trim();
-                string category = ProfilePastReportCategory.Text;
-                string reportReason = ProfilePastReportReason.SelectedValue?.ToString() ?? string.Empty;
-                string reportDescription = ProfilePastReportDescription.Text;
-
-                // Disable the submit button to prevent double-submission
-                OverlayProfileReportPastSubmitButton.IsEnabled = false;
-
-                // Call the method that will handle the future web service call
-                bool success = await SubmitProfileReport(userId, category, reportReason, reportDescription);
-
-                // Show success message
-                if (!success)
-                {
-                    System.Windows.MessageBox.Show("Failed to submit report. Please try again later.", "Error",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-                    OverlayProfileReportPastSubmitButton.IsEnabled = true;
-                    return;
-                }
-
-                // Hide the overlay
-                ProfilePastReportOverlay.Visibility = Visibility.Collapsed;
-
-                // Clear the fields
-                ProfilePastReportUserId.Text = string.Empty;
-                ProfilePastReportDescription.Text = string.Empty;
-
-                // Clear validation errors
-                ClearProfileReportValidationErrors();
-
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, "Failed to submit profile report");
-                System.Windows.MessageBox.Show($"Failed to submit report: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                OverlayProfileReportPastSubmitButton.IsEnabled = true;
-            }
-        }
-
-
         #endregion
 
         //
@@ -2356,8 +3631,13 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to open Report Print Item overlay");
-                System.Windows.MessageBox.Show($"Failed to open Report Print Item overlay: {ex.Message}",
-                    "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.ReportPrint_Error.Title",
+                    "MessageBox.ReportPrint_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
         }
 
@@ -2476,8 +3756,13 @@ namespace Tailgrab.PlayerManagement
                 // Show success message
                 if (!success)
                 {
-                    System.Windows.MessageBox.Show("Failed to submit report. Please try again later.", "Error",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancelI18N(
+                        "MessageBox.SubmitReportPrint_Error.Title",
+                        "MessageBox.SubmitReportPrint_Error.Content",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error,
+                        null,
+                        "Success == false");
                     PrintOverlaySubmitButton.IsEnabled = true;
                     return;
                 }
@@ -2501,7 +3786,13 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to submit print report");
-                System.Windows.MessageBox.Show($"Failed to submit report: {ex.Message}", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.SubmitReportPrint_Error.Title",
+                    "MessageBox.SubmitReportPrint_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
             finally
             {
@@ -2512,28 +3803,27 @@ namespace Tailgrab.PlayerManagement
         private async Task<bool> SubmitPrintReport(string userId, string printId, string category, string reportReason, string reportDescription)
         {
             bool success = true;
-            ModerationReportPayload rpt = new()
-            {
-                Type = category,
-                Category = category,
-                Reason = reportReason,
-                ContentId = printId,
-                Description = reportDescription
-            };
-
-            ModerationReportDetails rptDtls = new()
+            SubmitModerationReportRequestDetails rptDtls = new()
             {
                 InstanceType = "Group Public",
                 InstanceAgeGated = false,
                 HolderId = userId
             };
-            rpt.Details = [rptDtls];
+            SubmitModerationReportRequest rpt = new()
+            {
+                Type = category,
+                Category = category,
+                Reason = reportReason,
+                ContentId = printId,
+                Description = reportDescription,
+                Details = rptDtls
+            };
 
-            ModerationReportResponse? report = await _serviceRegistry.GetVRChatAPIClient().SubmitModerationReportAsync(rpt);
+            ModerationReport? report = await _serviceRegistry.GetVRChatAPIClient().SubmitModerationReportAsync(rpt);
             if (report != null)
             {
                 logger.Info($"Print Report submitted - UserId: {userId}, Category: {category}, ReportReason: {reportReason}, Description: {reportDescription}");
-                await _serviceRegistry.GetPlayerManager().SaveModerationReport(rpt, report, userId, false);
+                await _serviceRegistry.GetModerationManager().SaveModerationReport(rpt, report, userId, false);
             }
             else
             {
@@ -2806,8 +4096,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to open Report Inventory Item overlay");
-                System.Windows.MessageBox.Show($"Failed to open Report Inventory Item overlay: {ex.Message}",
-                    "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to open Report Inventory Item overlay: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
@@ -2926,8 +4219,11 @@ namespace Tailgrab.PlayerManagement
                 // Show success message
                 if (!success)
                 {
-                    System.Windows.MessageBox.Show("Failed to submit report. Please try again later.", "Error",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancel(
+                        "Error",
+                        "Failed to submit report. Please try again later.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
                     OverlaySubmitButton.IsEnabled = true;
                     return;
                 }
@@ -2951,7 +4247,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to submit inventory report");
-                System.Windows.MessageBox.Show($"Failed to submit report: {ex.Message}", "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to submit report: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
             finally
             {
@@ -2961,29 +4261,28 @@ namespace Tailgrab.PlayerManagement
 
         private async Task<bool> SubmitInventoryReport(string userId, string inventoryId, string category, string reportReason, string reportDescription)
         {
-            ModerationReportPayload rpt = new()
-            {
-                Type = category.ToLower(),
-                Category = category.ToLower(),
-                Reason = reportReason,
-                ContentId = inventoryId,
-                Description = reportDescription
-            };
-
-            ModerationReportDetails rptDtls = new()
+            SubmitModerationReportRequestDetails rptDtls = new()
             {
                 InstanceType = "Group Public",
                 InstanceAgeGated = false,
                 HolderId = userId
             };
-            rpt.Details = [rptDtls];
+            SubmitModerationReportRequest rpt = new()
+            {
+                Type = category.ToLower(),
+                Category = category.ToLower(),
+                Reason = reportReason,
+                ContentId = inventoryId,
+                Description = reportDescription,
+                Details = rptDtls
+            };
 
-            ModerationReportResponse? report = await _serviceRegistry.GetVRChatAPIClient().SubmitModerationReportAsync(rpt);
+            ModerationReport? report = await _serviceRegistry.GetVRChatAPIClient().SubmitModerationReportAsync(rpt);
             bool success = report != null;
             if (report != null)
             {
                 logger.Info($"Inventory Report submitted - UserId: {userId}, Category: {category}, ReportReason: {reportReason}, Description: {reportDescription}");
-                await _serviceRegistry.GetPlayerManager().SaveModerationReport(rpt, report, userId, false);
+                await _serviceRegistry.GetModerationManager().SaveModerationReport(rpt, report, userId, false);
             }
             else
             {
@@ -3005,7 +4304,7 @@ namespace Tailgrab.PlayerManagement
 
             try
             {
-                VRChatInventoryItem? inventoryItem = await _serviceRegistry.GetVRChatAPIClient().GetUserInventoryItem(userId, inventoryId);
+                InventoryItem? inventoryItem = await _serviceRegistry.GetVRChatAPIClient().GetUserInventoryItem(userId, inventoryId);
                 if (inventoryItem != null)
                 {
                     if (inventoryItem.ItemTypeLabel.Equals("Emoji", StringComparison.OrdinalIgnoreCase))
@@ -3313,25 +4612,33 @@ namespace Tailgrab.PlayerManagement
                 }
                 else
                 {
-                    System.Windows.MessageBox.Show($"Avatar {id} not found via VRChat API.", "Fetch Avatar", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ShowOverlayMessageOkCancel(
+                        "Fetch Avatar",
+                        $"Avatar {id} not found via VRChat API.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
                 }
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show($"Failed to fetch group: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to fetch group: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
-        private void AvatarPurgeNoneRecords_Click(object sender, RoutedEventArgs e)
+        private async void AvatarPurgeNoneRecords_Click(object sender, RoutedEventArgs e)
         {
             // Show confirmation dialog
-            var confirmResult = System.Windows.MessageBox.Show(
-                "This will delete all Avatar Info Records that are marked 'NONE'. Do you want to continue?",
-                "Purge NONE Records",
-                MessageBoxButton.OKCancel,
-                MessageBoxImage.Warning);
+            var confirmResult = await ShowOverlayMessageOkCancelAsync(
+                   "Purge NONE Records",
+                   "This will delete all Avatar Info Records that are marked 'NONE'. Do you want to continue?",
+                   MessageBoxButton.YesNo,
+                   MessageBoxImage.Question);
 
-            if (confirmResult == MessageBoxResult.OK)
+            if (confirmResult == MessageBoxResult.Yes)
             {
                 try
                 {
@@ -3354,17 +4661,17 @@ namespace Tailgrab.PlayerManagement
                         RefreshAvatarDb();
 
                         // Show confirmation message
-                        System.Windows.MessageBox.Show(
+                        await ShowOverlayMessageOkCancelAsync(
+                            "Purge NONE Records",
                             $"{recordCount} record(s) were successfully removed.",
-                            "Delete Complete",
                             MessageBoxButton.OK,
-                            MessageBoxImage.Information);
+                            MessageBoxImage.Information);                        
                     }
                     else
                     {
-                        System.Windows.MessageBox.Show(
+                        await ShowOverlayMessageOkCancelAsync(
+                            "Purge NONE Records",
                             "No records with AlertType 'NONE' were found.",
-                            "Delete Complete",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -3372,33 +4679,15 @@ namespace Tailgrab.PlayerManagement
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Failed to delete NONE records");
-                    System.Windows.MessageBox.Show(
+                    ShowOverlayMessageOkCancel(
+                        "Purge NONE Records",
                         $"Failed to delete records: {ex.Message}",
-                        "Error",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
                 }
             }
         }
 
-        private void AvatarHyperlink_RequestNavigate(object? sender, System.Windows.Navigation.RequestNavigateEventArgs e)
-        {
-            try
-            {
-                logger.Info($"Opening Avatar URL: {e.Uri}");
-                var uri = new Uri($"https://vrchat.com/home/avatar/{e.Uri}");
-                var psi = new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
-                {
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                logger?.Error(ex, "Failed to open group URL");
-            }
-            e.Handled = true;
-        }
         #endregion
 
         //
@@ -3501,7 +4790,11 @@ namespace Tailgrab.PlayerManagement
 
             if (existing == null)
             {
-                System.Windows.MessageBox.Show($"Group {id} not found via VRChat API.", "Fetch Group", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowOverlayMessageOkCancel(
+                    "Fetch Group",
+                    $"Group {id} not found via VRChat API.",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
             else
             {
@@ -3513,16 +4806,16 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        private void GroupPurgeNoneRecords_Click(object sender, RoutedEventArgs e)
+        private async void GroupPurgeNoneRecords_Click(object sender, RoutedEventArgs e)
         {
             // Show confirmation dialog
-            var confirmResult = System.Windows.MessageBox.Show(
-                "This will delete all Group Info Records that are marked 'NONE'. Do you want to continue?",
+            var confirmResult = await ShowOverlayMessageOkCancelAsync(
                 "Purge NONE Records",
-                MessageBoxButton.OKCancel,
+                "This will delete all Group Info Records that are marked 'NONE'. Do you want to continue?",
+                MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
 
-            if (confirmResult == MessageBoxResult.OK)
+            if (confirmResult == MessageBoxResult.Yes)
             {
                 try
                 {
@@ -3545,17 +4838,17 @@ namespace Tailgrab.PlayerManagement
                         RefreshGroupDb();
 
                         // Show confirmation message
-                        System.Windows.MessageBox.Show(
+                        await ShowOverlayMessageOkCancelAsync(
+                            "Purge NONE Records",
                             $"{recordCount} record(s) were successfully removed.",
-                            "Delete Complete",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
                     else
                     {
-                        System.Windows.MessageBox.Show(
+                        await ShowOverlayMessageOkCancelAsync(
+                            "Purge NONE Records",
                             "No records with AlertType 'NONE' were found.",
-                            "Delete Complete",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -3563,9 +4856,9 @@ namespace Tailgrab.PlayerManagement
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Failed to delete NONE records");
-                    System.Windows.MessageBox.Show(
-                        $"Failed to delete records: {ex.Message}",
+                    ShowOverlayMessageOkCancel(
                         "Error",
+                        $"Failed to delete records: {ex.Message}",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
                 }
@@ -3584,7 +4877,6 @@ namespace Tailgrab.PlayerManagement
         {
             try
             {
-
                 // Get the full avatar information from VRChat API
                 VRChatClient vrcClient = _serviceRegistry.GetVRChatAPIClient();
                 Result<Avatar?> result = await Task.Run(() => vrcClient.GetAvatarById(avatarId));
@@ -3592,6 +4884,7 @@ namespace Tailgrab.PlayerManagement
                 if (result.Value != null)
                 {
                     UseAvatarButton.IsEnabled = true;
+                    ReportAvatarButton.IsEnabled = true;
                     SelectedAvatarId = result.Value.Id;
 
                     // Populate the UI fields
@@ -3601,14 +4894,15 @@ namespace Tailgrab.PlayerManagement
                     BanMgmtAvatarState.Text = result.Value.ReleaseStatus.ToString();
 
 
-                    VRChat.API.Model.User? user = await Task.Run(() => vrcClient.GetProfile(result.Value.AuthorId));
+                    VRChatUserProfileEntry? userProfile = await Task.Run(() => vrcClient.GetCachedUserProfileAsync(result.Value.AuthorId));
 
-                    BanMgmtAvatarOwner.Text = user.DisplayName ?? "Unknown";
+                    BanMgmtAvatarOwner.Text = userProfile?.DisplayName ?? "Unknown";
                     BanMgmtAvatarOwnerId.Text = result.Value.AuthorId ?? string.Empty;
                     BanMgmtAvatarDesc.Text = result.Value.Description ?? string.Empty;
 
                     // Enable the Ban Owner button if we have an owner ID
                     BanAvatarOwnerButton.IsEnabled = !string.IsNullOrWhiteSpace(result.Value.AuthorId);
+                    ShowOwnerAvatarsButton.IsEnabled = !string.IsNullOrWhiteSpace(result.Value.AuthorId);
 
                     // Load avatar image
                     if (!string.IsNullOrEmpty(result.Value.ImageUrl))
@@ -3656,7 +4950,9 @@ namespace Tailgrab.PlayerManagement
             BanMgmtAvatarDesc.Text = string.Empty;
             BanMgmtAvatarImage.Source = null;
             BanAvatarOwnerButton.IsEnabled = false;
+            ShowOwnerAvatarsButton.IsEnabled = false;
             UseAvatarButton.IsEnabled = false;
+            ReportAvatarButton.IsEnabled = false;
             SelectedAvatarId = string.Empty;
         }
 
@@ -3669,6 +4965,16 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void ReportAvatarButton_Click(object sender, RoutedEventArgs e)
+        {
+            logger.Info("Report Avatar button clicked");
+            if (!string.IsNullOrWhiteSpace(SelectedAvatarId))
+            {
+                // Call the load user function
+                ReportAvatar(SelectedAvatarId);
+            }
+        }
+
 
         private void GroupDbGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -3678,18 +4984,19 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        private async void PopulateGroupInformation(string groupId)
+        private void PopulateGroupInformation(string groupId)
         {
             try
             {
                 // Get the full group information from VRChat API
                 VRChatClient vrcClient = _serviceRegistry.GetVRChatAPIClient();
-                Result<VRChat.API.Model.Group?> groupResult = await Task.Run(() => vrcClient.GetGroupById(groupId));
+                Result<VRChat.API.Model.Group?> groupResult = Task.Run(() => vrcClient.GetGroupById(groupId)).Result;
                 VRChat.API.Model.Group? group = groupResult.Value;
 
                 if (group != null)
                 {
                     // Populate the UI fields
+                    BanMgmtGroupId.Text = group.Id ?? string.Empty;
                     BanMgmtGroupName.Text = group.Name ?? string.Empty;
                     BanMgmtGroupJoinState.Text = group.JoinState?.ToString() ?? string.Empty;
                     BanMgmtGroupmemberCount.Text = group.MemberCount.ToString();
@@ -3700,15 +5007,17 @@ namespace Tailgrab.PlayerManagement
                     string discriminator = group.Discriminator ?? string.Empty;
                     BanMgmtGroupShortCode.Text = string.IsNullOrEmpty(shortCode) ? string.Empty : $"{shortCode}.{discriminator}";
 
-                    VRChat.API.Model.User? user = await Task.Run(() => vrcClient.GetProfile(group.OwnerId));
+                    VRChatUserProfileEntry? userProfile = Task.Run(() => _serviceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(group.OwnerId)).Result;
 
-                    BanMgmtGroupOwner.Text = user.DisplayName ?? string.Empty;
+                    BanMgmtGroupOwner.Text = userProfile?.DisplayName ?? string.Empty;
                     BanMgmtGroupOwnerId.Text = group.OwnerId ?? string.Empty;
                     BanMgmtGroupDesc.Text = group.Description ?? string.Empty;
                     BanMgmtGroupRules.Text = group.Rules ?? string.Empty;
 
                     // Enable the Ban Owner button if we have an owner ID
                     BanGroupOwnerButton.IsEnabled = !string.IsNullOrWhiteSpace(group.OwnerId);
+                    ShowGroupOwnerAvatarsButton.IsEnabled = !string.IsNullOrWhiteSpace(group.OwnerId);
+                    ReportGroupButton.IsEnabled = false; //!string.IsNullOrWhiteSpace(group.OwnerId);
 
                     // Load group banner image
                     if (!string.IsNullOrEmpty(group.BannerUrl))
@@ -3783,46 +5092,51 @@ namespace Tailgrab.PlayerManagement
             BanMgmtGroupImage.Source = null;
             BanMgmtGroupIcon.Source = null;
             BanGroupOwnerButton.IsEnabled = false;
+            ShowGroupOwnerAvatarsButton.IsEnabled = false;
+            ReportGroupButton.IsEnabled = false;
         }
 
-        private void GroupHyperlink_RequestNavigate(object? sender, System.Windows.Navigation.RequestNavigateEventArgs e)
-        {
-            try
-            {
-                logger.Info($"Opening group URL: {e.Uri}");
-                var uri = new Uri($"https://vrchat.com/home/group/{e.Uri}");
-                var psi = new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
-                {
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                logger?.Error(ex, "Failed to open group URL");
-            }
-            e.Handled = true;
-        }
-
-        private void GroupUserHyperlink_RequestNavigate(object? sender, System.Windows.Navigation.RequestNavigateEventArgs e)
-        {
-            try
-            {
-                logger.Info($"Opening User URL: {e.Uri}");
-                var uri = new Uri($"https://vrchat.com/home/user/{e.Uri}");
-                var psi = new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
-                {
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                logger?.Error(ex, "Failed to open group URL");
-            }
-            e.Handled = true;
-        }
         #endregion
+
+
+        private void VRChatContentHyperlink_RequestNavigate(object? sender, System.Windows.Navigation.RequestNavigateEventArgs e)
+        {
+            try
+            {
+                logger.Info($"Opening Content URL: {e.Uri}");
+                string contentType = e.Uri.ToString().Split('_')[0]; // Extract the content type prefix (e.g., "avtr", "grp", "usr")
+                string directive = string.Empty;
+                switch (contentType)
+                {
+                    case "avtr":
+                        // Avatar
+                        directive = "avatar/";
+                        break;
+                    case "grp":
+                        // Group
+                        directive = "group/";
+                        break;
+                    case "usr":
+                        // User
+                        directive = "user/";
+                        break;
+                    default:
+                        logger.Warn($"Unknown content type for URL: {e.Uri}");
+                        break;
+                }
+                var uri = new Uri($"https://vrchat.com/home/{directive}{e.Uri}");
+                var psi = new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
+                {
+                    UseShellExecute = true
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                logger?.Error(ex, "Failed to open group URL");
+            }
+            e.Handled = true;
+        }
 
         //
         // User DB UI handlers
@@ -3885,35 +5199,16 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        private void UserHyperlink_RequestNavigate(object? sender, System.Windows.Navigation.RequestNavigateEventArgs e)
-        {
-            try
-            {
-                logger.Info($"Opening User URL: {e.Uri}");
-                var uri = new Uri($"https://vrchat.com/home/user/{e.Uri}");
-                var psi = new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
-                {
-                    UseShellExecute = true
-                };
-                System.Diagnostics.Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                logger?.Error(ex, "Failed to open user URL");
-            }
-            e.Handled = true;
-        }
-
-        private void PurgeInactiveUsers_Click(object sender, RoutedEventArgs e)
+        private async void PurgeInactiveUsers_Click(object sender, RoutedEventArgs e)
         {
             // Show confirmation dialog
-            MessageBoxResult confirmResult = System.Windows.MessageBox.Show(
-                "This will purge all user records that have not been seen for two months and that have less than 15 minutes of elapsed time.",
+            MessageBoxResult confirmResult = await ShowOverlayMessageOkCancelAsync(
                 "Confirm Purge",
-                MessageBoxButton.OKCancel,
+                "This will purge all user records that have not been seen for two months and that have less than 15 minutes of elapsed time.",
+                MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
 
-            if (confirmResult == MessageBoxResult.OK)
+            if (confirmResult == MessageBoxResult.Yes)
             {
                 try
                 {
@@ -3962,17 +5257,17 @@ namespace Tailgrab.PlayerManagement
                         RefreshUserDb();
 
                         // Show success message
-                        System.Windows.MessageBox.Show(
-                            $"Successfully removed {userCount} user record(s) and {profileEvalCount} profile evaluation record(s).",
+                        await ShowOverlayMessageOkCancelAsync(
                             "Purge Complete",
+                            $"Successfully removed {userCount} user record(s) and {profileEvalCount} profile evaluation record(s).",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
                     else
                     {
-                        System.Windows.MessageBox.Show(
-                            "No inactive user records were found matching the criteria.",
+                        await ShowOverlayMessageOkCancelAsync(
                             "Purge Complete",
+                            "No inactive user records were found matching the criteria.",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
                     }
@@ -3980,9 +5275,9 @@ namespace Tailgrab.PlayerManagement
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Failed to purge inactive users");
-                    System.Windows.MessageBox.Show(
-                        $"Failed to purge records: {ex.Message}",
+                    ShowOverlayMessageOkCancel(
                         "Error",
+                        $"Failed to purge records: {ex.Message}",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
                 }
@@ -3997,7 +5292,26 @@ namespace Tailgrab.PlayerManagement
             RefreshModerationDb();
         }
 
-        private void ModerationDbApplyFilter_Click(object sender, RoutedEventArgs e)
+        private async void ModerationCheck_Click(object sender, RoutedEventArgs e)
+        {
+            ModerationCheckButton.IsEnabled = false;
+            ModerationLoadingOverlay.Visibility = System.Windows.Visibility.Visible;
+
+            try
+            {
+                // Get Active and Closed moderation reports to ensure the database is up to date
+                await _serviceRegistry.GetModerationManager().GetModerationReports(false);
+                await _serviceRegistry.GetModerationManager().GetModerationReports(true);
+                RefreshModerationDb();
+            }
+            finally
+            {
+                ModerationLoadingOverlay.Visibility = System.Windows.Visibility.Collapsed;
+                ModerationCheckButton.IsEnabled = true;
+            }
+        }
+
+        private void ModerationDbApplyFilter_Click(object sender, RoutedEventArgs? e)
         {
             ApplyModerationDbFilter(ModerationUserIdFilterBox.Text, ModerationContentIdFilterBox.Text);
         }
@@ -4098,34 +5412,6 @@ namespace Tailgrab.PlayerManagement
             ModerationReportThumbnail.Source = null;
         }
 
-        private async void DeleteModerationReport_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is System.Windows.Controls.Button button && button.Tag is ModerationInfoViewModel report)
-            {
-                try
-                {
-                    // TODO: Implement VRCClient call to delete moderation report
-                    VRChatClient vrcClient = _serviceRegistry.GetVRChatAPIClient();
-                    await vrcClient.DeleteModerationReportAsync(report.Id);
-
-                    // Update local database to mark as deleted
-                    var db = _serviceRegistry.GetDBContext();
-                    var entity = db.ModerationInfos.Find(report.Id);
-                    if (entity != null)
-                    {
-                        entity.IsDeleted = true;
-                        entity.DeletedDate = DateTime.UtcNow;
-                        db.SaveChanges();
-                        RefreshModerationDb();
-                    }                    
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"Failed to delete moderation report {report.Id}");
-                }
-            }
-        }
-
         #endregion
 
         private void UserSelectionTextBox_Pasting(object sender, DataObjectPastingEventArgs e)
@@ -4168,7 +5454,12 @@ namespace Tailgrab.PlayerManagement
         {
             try
             {
-                var activeTasks = FileTailer.GetActiveTailTasks();
+                var activeTasks = _serviceRegistry.GetFileTailer()?.GetActiveTailTasks();
+
+                if (activeTasks == null)
+                {
+                    return;
+                }
 
                 // Remove tasks that are no longer active
                 var toRemove = OpenLogs.Where(vm => !activeTasks.ContainsKey(vm.FilePath)).ToList();
@@ -4215,63 +5506,6 @@ namespace Tailgrab.PlayerManagement
         #endregion
 
         //
-        // Migration UI handlers
-        #region Migration handlers
-        private void MigrationBrowse_Click(object sender, RoutedEventArgs e)
-        {
-            var openFileDialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Select avatars.sqlite file",
-                Filter = "SQLite Database (*.sqlite)|*.sqlite|All Files (*.*)|*.*",
-                FilterIndex = 1,
-                CheckFileExists = true,
-                CheckPathExists = true
-            };
-
-            if (openFileDialog.ShowDialog() == true)
-            {
-                MigrationFilePathTextBox.Text = openFileDialog.FileName;
-                logger.Info($"Selected migration file: {openFileDialog.FileName}");
-            }
-        }
-
-        private void MigrationCancel_Click(object sender, RoutedEventArgs e)
-        {
-            MigrationFilePathTextBox.Text = string.Empty;
-            logger.Info("Migration file selection cleared");
-        }
-
-        private void MigrationSubmit_Click(object sender, RoutedEventArgs e)
-        {
-            var filePath = MigrationFilePathTextBox.Text;
-
-            if (string.IsNullOrWhiteSpace(filePath))
-            {
-                System.Windows.MessageBox.Show("Please select a file first.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            if (!System.IO.File.Exists(filePath))
-            {
-                System.Windows.MessageBox.Show($"The selected file does not exist:\n{filePath}", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            logger.Info($"Migration file selected successfully: {filePath}");
-
-            MigrationStatus status = _serviceRegistry.GetDBContext().MigrateOldVersion(filePath);
-
-            StringBuilder sb = new();
-            foreach (var msg in status.Messages)
-            {
-                sb.AppendLine(msg);
-            }
-
-            System.Windows.MessageBox.Show(sb.ToString(), "Migration Status", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        #endregion
-
-        //
         // Window Layout Management
         #region Window Layout Management
 
@@ -4279,6 +5513,26 @@ namespace Tailgrab.PlayerManagement
         {
             try
             {
+                // Check if first-time setup wizard should run
+                if (SetupWizardHelper.IsFirstTimeSetup())
+                {
+                    var wizard = new SetupWizardDialog();
+                    wizard.Owner = this;
+                    bool? result = wizard.ShowDialog();
+
+                    if (result != true)
+                    {
+                        // User cancelled setup - show warning and close app
+                        ShowOverlayMessageOkCancel(
+                            "Setup Cancelled",
+                            "Setup is required to use Tailgrab. The application will close.",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        this.Close();
+                        return;
+                    }
+                }
+
                 // Load window size and position
                 WindowLayoutManager.LoadWindowSize(this);
                 WindowLayoutManager.LoadWindowPosition(this);
@@ -4473,8 +5727,6 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-
-
         private void SubscribeToColumnWidthChanges()
         {
             // Subscribe to GridView column width changes
@@ -4606,13 +5858,13 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        private void ResetLayout_Click(object sender, RoutedEventArgs e)
+        private async void ResetLayout_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var result = System.Windows.MessageBox.Show(
-                    "This will reset the window size, position, all column widths, and splitter positions to their default values. Do you want to continue?",
+                var result = await ShowOverlayMessageOkCancelAsync(
                     "Reset Layout",
+                    "This will reset the window size, position, all column widths, and splitter positions to their default values. Do you want to continue?",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
 
@@ -4620,9 +5872,9 @@ namespace Tailgrab.PlayerManagement
                 {
                     WindowLayoutManager.ResetLayoutSettings();
 
-                    System.Windows.MessageBox.Show(
-                        "Layout settings have been reset. Please restart the application for changes to take effect.",
+                    await ShowOverlayMessageOkCancelAsync(
                         "Reset Complete",
+                        "Layout settings have been reset. Please restart the application for changes to take effect.",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
 
@@ -4632,7 +5884,7 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to reset layout settings");
-                System.Windows.MessageBox.Show(
+                await ShowOverlayMessageOkCancelAsync(
                     $"Failed to reset layout: {ex.Message}",
                     "Error",
                     MessageBoxButton.OK,
@@ -4670,9 +5922,9 @@ namespace Tailgrab.PlayerManagement
         }
 
         #region Ban Management handlers
-        private ObservableCollection<GroupBanItem> _banMgmtGroupList = [];
+        private ObservableCollection<GroupBanViewModel> _banMgmtGroupList = [];
         private string _currentBanMgmtUserId = string.Empty;
-        private User? _currentBanMgmtUser = null;
+        private VRChatUserProfileEntry? _currentBanMgmtUser = null;
 
         private async void BanMgmtLoadUser_Click(object sender, RoutedEventArgs e)
         {
@@ -4698,9 +5950,8 @@ namespace Tailgrab.PlayerManagement
                 BanMgmtUserStatusText.Foreground = System.Windows.Media.Brushes.Yellow;
 
                 // Call GetProfile
-                var user = _serviceRegistry.GetVRChatAPIClient().GetProfile(userId);
-
-                if (user == null || string.IsNullOrEmpty(user.Id))
+                VRChatUserProfileEntry? profileEntry = await _serviceRegistry.GetVRChatAPIClient().GetCachedUserProfileAsync(userId);
+                if (profileEntry == null || string.IsNullOrEmpty(profileEntry.UserId))
                 {
                     BanMgmtUserStatusText.Text = "User not found";
                     BanMgmtUserStatusText.Foreground = System.Windows.Media.Brushes.Red;
@@ -4708,21 +5959,21 @@ namespace Tailgrab.PlayerManagement
                     return;
                 }
 
-                _currentBanMgmtUser = user;
+                _currentBanMgmtUser = profileEntry;
                 _currentBanMgmtUserId = userId;
 
-                logger.Info($"Fetched user profile for ban management: {user.DisplayName})");
+                logger.Info($"Fetched user profile for ban management: {profileEntry.DisplayName})");
 
                 // Populate user info
-                BanMgmtUserName.Text = user.DisplayName ?? "Unknown";
-                BanMgmtUserStatusDesc.Text = user.StatusDescription ?? user.Status.ToString();
-                BanMgmtUserPronouns.Text = string.IsNullOrEmpty(user.Pronouns) ? "Not specified" : user.Pronouns;
-                BanMgmtUserJoinDate.Text = user.DateJoined.ToString("yyyy-MM-dd");
-                BanMgmtUserAgeVerified.Text = user.AgeVerified ? "Yes" : "No";
-                BanMgmtUserState.Text = user.State.ToString() ;
+                BanMgmtUserName.Text = profileEntry.DisplayName ?? "Unknown";
+                BanMgmtUserStatusDesc.Text = profileEntry.StatusDescription ?? profileEntry.StatusDescription;
+                BanMgmtUserPronouns.Text = string.IsNullOrEmpty(profileEntry.Pronouns) ? "Not specified" : profileEntry.Pronouns;
+                BanMgmtUserJoinDate.Text = profileEntry.JoinDate.ToString("yyyy-MM-dd");
+                BanMgmtUserAgeVerified.Text = profileEntry.AgeVerified ? "Yes" : "No";
+                BanMgmtUserState.Text = profileEntry.TrustClassString;
 
 
-                string? accountThumbnailUrl = !string.IsNullOrEmpty(user.ProfilePicOverrideThumbnail) ? user.ProfilePicOverrideThumbnail : user.CurrentAvatarThumbnailImageUrl;
+                string? accountThumbnailUrl = !string.IsNullOrEmpty(profileEntry.ProfileIconUrl) ? profileEntry.ProfileIconUrl : profileEntry.ProfileBannerUrl;
 
                 // Load profile image if available
                 if (!string.IsNullOrEmpty(accountThumbnailUrl))
@@ -4755,7 +6006,7 @@ namespace Tailgrab.PlayerManagement
                 // Load groups from database
                 await LoadBanManagementGroupsAsync();
 
-                logger.Info($"Loaded user profile for ban management: {user.DisplayName} ({userId})");
+                logger.Info($"Loaded user profile for ban management: {profileEntry.DisplayName} ({userId})");
             }
             catch (Exception ex)
             {
@@ -4773,13 +6024,21 @@ namespace Tailgrab.PlayerManagement
 
                 if (string.IsNullOrWhiteSpace(userId))
                 {
-                    System.Windows.MessageBox.Show("Please enter a User ID first.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Please enter a User ID first.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
                 if (!userId.StartsWith("usr_"))
                 {
-                    System.Windows.MessageBox.Show("Invalid User ID format (must start with usr_).", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Invalid User ID format (must start with usr_).",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
@@ -4788,8 +6047,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Failed to open Report Profile overlay");
-                System.Windows.MessageBox.Show($"Failed to open Report Profile overlay: {ex.Message}",
-                    "Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to open Report Profile overlay: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
@@ -4802,13 +6064,21 @@ namespace Tailgrab.PlayerManagement
 
                 if (string.IsNullOrWhiteSpace(userId))
                 {
-                    System.Windows.MessageBox.Show("Please enter a User ID first.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Please enter a User ID first.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
                 if (!userId.StartsWith("usr_"))
                 {
-                    System.Windows.MessageBox.Show("Invalid User ID format (must start with usr_).", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Invalid User ID format (must start with usr_).",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
@@ -4821,7 +6091,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Error checking groups for user");
-                System.Windows.MessageBox.Show($"Failed to check groups: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to check groups: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
@@ -4839,7 +6113,7 @@ namespace Tailgrab.PlayerManagement
 
                     foreach (var group in groups)
                     {
-                        var item = new GroupBanItem
+                        var item = new GroupBanViewModel
                         {
                             GroupId = group.GroupId,
                             GroupName = group.GroupName,
@@ -4890,15 +6164,21 @@ namespace Tailgrab.PlayerManagement
 
                 if (string.IsNullOrWhiteSpace(groupId))
                 {
-                    System.Windows.MessageBox.Show("Please enter a Group ID",
-                        "Invalid Input", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Invalid Input",
+                        "Please enter a Group ID",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
                 if (!groupId.StartsWith("grp_"))
                 {
-                    System.Windows.MessageBox.Show("Invalid Group ID format (must start with grp_)",
-                        "Invalid Input", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Invalid Input",
+                        "Invalid Group ID format (must start with grp_)",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
@@ -4907,8 +6187,11 @@ namespace Tailgrab.PlayerManagement
 
                 if (existingGroup != null)
                 {
-                    System.Windows.MessageBox.Show("This group already exists in the database",
-                        "Duplicate Group", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowOverlayMessageOkCancel(
+                        "Duplicate Group",
+                        "This group already exists in the database",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     return;
                 }
 
@@ -4917,13 +6200,16 @@ namespace Tailgrab.PlayerManagement
                 VRChat.API.Model.Group? group = groupResult.Value;
                 if (!groupResult.HasException && string.IsNullOrEmpty(groupResult.Value?.Id))
                 {
-                    System.Windows.MessageBox.Show("Group not found in VRChat. Please verify the Group ID.",
-                        "Group Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ShowOverlayMessageOkCancel(
+                        "Group Not Found",
+                        "Group not found in VRChat. Please verify the Group ID.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
                     return;
                 }
 
                 // Add to database
-                var newGroup = new tailgrab.src.Models.GroupManagement
+                var newGroup = new Tailgrab.src.Models.GroupManagement
                 {
                     GroupId = groupId,
                     GroupName = group?.Name ?? "Unknown",
@@ -4935,7 +6221,7 @@ namespace Tailgrab.PlayerManagement
                 dBContext.SaveChanges();
 
                 // Add to the UI list
-                var item = new GroupBanItem
+                var item = new GroupBanViewModel
                 {
                     GroupId = groupId,
                     GroupName = group?.Name ?? "Unknown",
@@ -4964,27 +6250,33 @@ namespace Tailgrab.PlayerManagement
                 BanMgmtAddGroupIdTextBox.Text = string.Empty;
 
                 logger.Info($"Added group {groupId} ({group?.Name}) to ban management");
-                System.Windows.MessageBox.Show($"Group '{group?.Name}' added successfully",
-                    "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowOverlayMessageOkCancel(
+                    "Success",
+                    $"Group '{group?.Name}' added successfully",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Error adding group to ban management");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}",
-                    "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
-        private void BanMgmtRemoveGroup_Click(object sender, RoutedEventArgs e)
+        private async void BanMgmtRemoveGroup_Click(object sender, RoutedEventArgs e)
         {
             try
             {
                 TailgrabDBContext dBContext = _serviceRegistry.GetDBContext();
-                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanItem item)
+                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanViewModel item)
                 {
-                    var result = System.Windows.MessageBox.Show(
-                        $"Are you sure you want to remove group '{item.GroupName}' from the list?\n\nThis will remove it from the database.",
+                    var result = await ShowOverlayMessageOkCancelAsync(
                         "Confirm Remove",
+                        $"Are you sure you want to remove group '{item.GroupName}' from the list?\n\nThis will remove it from the database.",
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
 
@@ -5011,8 +6303,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Error removing group from ban management");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}",
-                    "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    $"Error: {ex.Message}",
+                    "Error In Group Management",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
@@ -5020,7 +6315,7 @@ namespace Tailgrab.PlayerManagement
         {
             try
             {
-                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanItem item)
+                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanViewModel item)
                 {
                     if (string.IsNullOrWhiteSpace(item.GroupId) || string.IsNullOrWhiteSpace(_currentBanMgmtUserId))
                     {
@@ -5028,11 +6323,6 @@ namespace Tailgrab.PlayerManagement
                     }
 
                     var result = MessageBoxResult.Yes;
-                    //var result = System.Windows.MessageBox.Show(
-                    //    $"Are you sure you want to ban {_currentBanMgmtUser?.DisplayName} from group {item.GroupName}?",
-                    //    "Confirm Ban",
-                    //    MessageBoxButton.YesNo,
-                    //    MessageBoxImage.Question);
 
                     if (result != MessageBoxResult.Yes)
                     {
@@ -5050,23 +6340,22 @@ namespace Tailgrab.PlayerManagement
                         item.CanBan = false;
                         item.CanUnban = true;
                         logger.Info($"Banned user {_currentBanMgmtUserId} from group {item.GroupId}");
-                        //System.Windows.MessageBox.Show("User banned successfully", "Success", 
-                        //    MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                     else
                     {
                         item.Status = "Ban Failed";
                         button.IsEnabled = true;
-                        //System.Windows.MessageBox.Show("Failed to ban user", "Error", 
-                        //    MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                 }
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Error banning user from group");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
@@ -5074,24 +6363,13 @@ namespace Tailgrab.PlayerManagement
         {
             try
             {
-                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanItem item)
+                if (sender is System.Windows.Controls.Button button && button.Tag is GroupBanViewModel item)
                 {
                     if (string.IsNullOrWhiteSpace(item.GroupId) || string.IsNullOrWhiteSpace(_currentBanMgmtUserId))
                     {
                         return;
                     }
-                    var result = MessageBoxResult.Yes;
-                    //var result = System.Windows.MessageBox.Show(
-                    //    $"Are you sure you want to unban {_currentBanMgmtUser?.DisplayName} from group {item.GroupName}?",
-                    //    "Confirm Unban",
-                    //    MessageBoxButton.YesNo,
-                    //    MessageBoxImage.Question);
-
-                    if (result != MessageBoxResult.Yes)
-                    {
-                        return;
-                    }
-
+                    
                     button.IsEnabled = false;
                     item.Status = "Unbanning...";
 
@@ -5103,23 +6381,22 @@ namespace Tailgrab.PlayerManagement
                         item.CanBan = true;
                         item.CanUnban = false;
                         logger.Info($"Unbanned user {_currentBanMgmtUserId} from group {item.GroupId}");
-                        //System.Windows.MessageBox.Show("User unbanned successfully", "Success", 
-                        //    MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                     else
                     {
                         item.Status = "Unban Failed";
                         button.IsEnabled = true;
-                        //System.Windows.MessageBox.Show("Failed to unban user", "Error", 
-                        //    MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                 }
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Error unbanning user from group");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);             
             }
         }
 
@@ -5135,6 +6412,33 @@ namespace Tailgrab.PlayerManagement
                 if (sender is System.Windows.Controls.Button button)
                 {
                     button.IsEnabled = false;
+                }
+
+                BanMgmtBanAllGroups(_currentBanMgmtUserId);
+
+                if (sender is System.Windows.Controls.Button btn)
+                {
+                    btn.IsEnabled = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error banning user from all groups");
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private async void BanMgmtBanAllGroups(string userId)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    return;
                 }
 
                 foreach (var item in _banMgmtGroupList)
@@ -5163,20 +6467,17 @@ namespace Tailgrab.PlayerManagement
                     // Small delay to avoid overwhelming the API
                     await Task.Delay(100);
                 }
-
-                if (sender is System.Windows.Controls.Button btn)
-                {
-                    btn.IsEnabled = true;
-                }
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Error banning user from all groups");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
-
         private async void BanMgmtUnbanAllGroups_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -5227,8 +6528,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, "Error unbanning user from all groups");
-                System.Windows.MessageBox.Show($"Error: {ex.Message}", "Error", 
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Error: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
         #endregion
@@ -5248,6 +6552,9 @@ namespace Tailgrab.PlayerManagement
             statusBarTimer.Tick -= StatusBarTimer_Tick;
 
             PlayerManager.PlayerChanged -= PlayerManager_PlayerChanged;
+
+            _serviceRegistry.GetTTSManager().EnqueueSpeech("Tail Grab shut down");
+            _serviceRegistry.ShutdownAllServices();
         }
 
         private void TestProfilePromptInput_Changed(object sender, SelectionChangedEventArgs e)
@@ -5256,7 +6563,6 @@ namespace Tailgrab.PlayerManagement
         }
 
         #region User Groups Overlay Management
-
         public async void ShowUserGroupsOverlay(string userId, string displayName)
         {
             try
@@ -5283,7 +6589,11 @@ namespace Tailgrab.PlayerManagement
             catch (Exception ex)
             {
                 logger.Error(ex, $"Error showing user groups overlay for user {userId}");
-                System.Windows.MessageBox.Show($"Failed to load user groups: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Failed to load user groups: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
                 UserGroupsOverlay.Visibility = Visibility.Collapsed;
             }
         }
@@ -5299,65 +6609,80 @@ namespace Tailgrab.PlayerManagement
             {
                 if (sender is System.Windows.Controls.Button button && button.Tag is UserGroupViewModel vm)
                 {
-                    if (vm.AlertType == AlertTypeEnum.None)
+                    if (vm.AlertType == vm.DatabaseAlertType)
                     {
-                        System.Windows.MessageBox.Show("Please select an Alert Type before adding.", "Alert Type Required", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        ShowOverlayMessageOkCancel(
+                            "Alert Type Required",
+                            "Please select an Alert Type before adding.",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
                         return;
                     }
 
-                    var dbContext = _serviceRegistry.GetDBContext();
-
-                    // Check if already exists
-                    var existingGroup = dbContext.GroupInfos.Find(vm.GroupId);
-
-                    if (existingGroup != null)
+                    string activityMessage = string.Empty;
+                    UpdateGroupInfoResult result = _serviceRegistry.GetGroupManager().InsertUpdateGroupInfo(vm);
+                    if (result.Success)
                     {
-                        // Update existing record
-                        existingGroup.AlertType = vm.AlertType;
-                        existingGroup.UpdatedAt = DateTime.UtcNow;
-
-                        dbContext.GroupInfos.Update(existingGroup);
-                        await dbContext.SaveChangesAsync();
-
-                        // Synchronize ViewModel with database
-                        vm.DatabaseAlertType = vm.AlertType;
-                        vm.UpdateAlertColors();
-
-                        logger.Info($"Updated group {vm.GroupId} ({vm.Name}) with alert type {vm.AlertType}");
-                        System.Windows.MessageBox.Show($"Group '{vm.Name}' updated successfully with alert type '{vm.AlertType}'.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
-                    }
-                    else
-                    {
-                        // Create new group info record
-                        var newGroup = new GroupInfo
-                        {
-                            GroupId = vm.GroupId,
-                            GroupName = vm.Name,
-                            AlertType = vm.AlertType,
-                            CreatedAt = DateTime.UtcNow,
-                            UpdatedAt = DateTime.UtcNow
-                        };
-
-                        dbContext.GroupInfos.Add(newGroup);
-                        await dbContext.SaveChangesAsync();
-
                         // Update view model to reflect database state
                         vm.ExistsInDatabase = true;
                         vm.DatabaseAlertType = vm.AlertType;
                         vm.UpdateAlertColors();
-
-                        logger.Info($"Added group {vm.GroupId} ({vm.Name}) with alert type {vm.AlertType}");
-                        System.Windows.MessageBox.Show($"Group '{vm.Name}' added successfully with alert type '{vm.AlertType}'.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                        activityMessage += $"{result.Message}\n";
                     }
 
                     // Refresh the groups database view if it's visible
                     RefreshGroupDb();
+                    if (!string.IsNullOrEmpty(activityMessage))
+                    {
+                        ShowOverlayMessage("Success", activityMessage);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Error adding/updating group in database");
-                System.Windows.MessageBox.Show($"Failed to save group: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowOverlayMessage("Error", $"Failed to save group: {ex.Message}");
+            }
+        }
+
+        public void UserGroupOverlaySaveChanges_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is System.Windows.Controls.Button button && button.Tag is string source)
+                {
+                    if (source == "UserGroupsDataGrid")
+                    {
+                        string activityMessage = string.Empty;
+                        List<UserGroupViewModel> groups = UserGroupsDataGrid.ItemsSource as List<UserGroupViewModel> ?? new List<UserGroupViewModel>();
+                        foreach (var vm in groups)
+                        {
+                            if (vm.CanAdd)
+                            {
+                                UpdateGroupInfoResult result = _serviceRegistry.GetGroupManager().InsertUpdateGroupInfo(vm);
+                                if (result.Success)
+                                {
+                                    // Update view model to reflect database state
+                                    vm.ExistsInDatabase = true;
+                                    vm.DatabaseAlertType = vm.AlertType;
+                                    vm.UpdateAlertColors();
+                                    activityMessage += $"{result.Message}\n";
+                                }
+                            }
+                        }
+                        // Refresh the groups database view if it's visible
+                        RefreshGroupDb();
+                        if (!string.IsNullOrEmpty(activityMessage))
+                        {
+                            ShowOverlayMessage("Success", activityMessage);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error adding/updating group in database");
+                ShowOverlayMessage("Error", $"Failed to save group: {ex.Message}");
             }
         }
 
@@ -5391,7 +6716,1178 @@ namespace Tailgrab.PlayerManagement
                 UserGroupsScrollViewer.RaiseEvent(scrollEvent);
             }
         }
+        #endregion
 
+        #region User Avatars Overlay
+        private void AvatarCheckAvatars_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string userId = BanMgmtAvatarOwnerId.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Please enter a User ID first.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (!userId.StartsWith("usr_"))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Invalid User ID format (must start with usr_).",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                // Get display name if user is already loaded, otherwise use userId
+                string displayName = BanMgmtAvatarOwner.Text ?? userId;
+
+                // Call ShowUserAvatarsOverlay with the userId and display name
+                ShowUserAvatarsOverlay(userId, displayName);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error checking groups for user");
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Failed to check groups: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void BanMgmtAvatarCheckAvatars_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string userId = BanMgmtUserIdTextBox.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Please enter a User ID first.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (!userId.StartsWith("usr_"))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Invalid User ID format (must start with usr_).",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                // Get display name if user is already loaded, otherwise use userId
+                string displayName = BanMgmtUserName.Text ?? userId;
+
+                // Call ShowUserAvatarsOverlay with the userId and display name
+                ShowUserAvatarsOverlay(userId, displayName);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error checking groups for user");
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Failed to check groups: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void BanMgmtAvatarCheckAvatars2_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string userId = BanMgmtUserIdTextBox.Text.Trim();
+
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Please enter a User ID first.",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (!userId.StartsWith("usr_"))
+                {
+                    ShowOverlayMessageOkCancel(
+                        "Validation Error",
+                        "Invalid User ID format (must start with usr_).",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                // Get display name if user is already loaded, otherwise use userId
+                string displayName = BanMgmtUserName.Text ?? userId;
+
+                // Call ShowUserAvatarsOverlay with the userId and display name
+                ShowUserAvatarsOverlay2(userId, displayName);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error checking groups for user");
+                ShowOverlayMessageOkCancel(
+                    "Error In Group Management",
+                    $"Failed to check groups: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        public async void ShowUserAvatarsOverlay(string userId, string displayName)
+        {
+            try
+            {
+                AvatarSetAlertType = AlertTypeEnum.None;
+                // Set user information
+                UserAvatarOverlayUserId.Text = userId;
+                UserAvatarOverlayDisplayName.Text = displayName;
+
+                // Clear existing data
+                UserAvatarDataGrid.ItemsSource = null;
+
+                // Show the overlay
+                UserAvatarOverlay.Visibility = Visibility.Visible;
+
+                // Fetch avatars asynchronously (already async, no need for Task.Run)
+                List<UserAvatarViewModel> avatars = await _serviceRegistry.GetAvatarManager().LoadUserAvatarAsync(userId);
+
+                foreach (var avatar in avatars)
+                {
+                    if (AvatarSetAlertType < avatar.AlertType)
+                        AvatarSetAlertType = avatar.AlertType;
+                }
+
+                // Update UI (already on UI thread)
+                UserAvatarDataGrid.ItemsSource = avatars;
+
+                // Reset ScrollViewer to top
+                UserAvatarScrollViewer.ScrollToTop();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"Error showing user avatars overlay for user {userId}");
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to load user avatars: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UserAvatarOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        public async void ShowUserAvatarsOverlay2(string userId, string displayName)
+        {
+            try
+            {
+                AvatarSetAlertType = AlertTypeEnum.None;
+                // Set user information
+                UserAvatarOverlayUserId.Text = userId;
+                UserAvatarOverlayDisplayName.Text = displayName;
+
+                // Clear existing data
+                UserAvatarDataGrid.ItemsSource = null;
+
+                // Show the overlay
+                UserAvatarOverlay.Visibility = Visibility.Visible;
+
+                List<AvatarEntry>? avatarsLookupResponse = await _serviceRegistry.GetAvatarManager().GetPrismicAvatarsByAuthor(displayName.Trim());
+
+                // Fetch avatars asynchronously (already async, no need for Task.Run)
+                List<UserAvatarViewModel> avatars = await _serviceRegistry.GetAvatarManager().LoadPrismicUserAvatarAsync(displayName, avatarsLookupResponse);
+
+                foreach(var avatar in avatars)
+                {
+                    if (AvatarSetAlertType < avatar.AlertType)
+                        AvatarSetAlertType = avatar.AlertType;
+                }
+
+                // Update UI (already on UI thread)
+                UserAvatarDataGrid.ItemsSource = avatars;
+
+                // Reset ScrollViewer to top
+                UserAvatarScrollViewer.ScrollToTop();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"Error showing user avatars overlay for user {userId}");
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to load user avatars: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                UserAvatarOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private AlertTypeEnum _avatarSetAlertType;
+        public AlertTypeEnum AvatarSetAlertType
+        {
+            get => _avatarSetAlertType;
+            set
+            {
+                if (_avatarSetAlertType != value)
+                {
+                    _avatarSetAlertType = value;
+                    OnPropertyChanged(nameof(AvatarSetAlertType));
+                }
+            }
+        }
+
+        private async void UserAvatarAdd_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is System.Windows.Controls.Button button && button.Tag is UserAvatarViewModel vm)
+                {
+                    if (vm.AlertType == vm.DatabaseAlertType)
+                    {
+                        ShowOverlayMessageOkCancel(
+                            "Alert Type Required",
+                            "Please select an Alert Type before adding.",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+
+
+                    string activityMessage = string.Empty;
+                    UpdateAvatarInfoResult result = _serviceRegistry.GetAvatarManager().InsertUpdateAvatarInfo(vm);
+                    if (result.Success)
+                    {
+                        // Update view model to reflect database state
+                        vm.ExistsInDatabase = true;
+                        vm.DatabaseAlertType = vm.AlertType;
+                        vm.UpdateAlertColors();
+                        activityMessage += $"{result.Message}\n";
+                        _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(vm.AvatarId, vm.AlertType);
+                    }
+
+                    // Refresh the avatars database view if it's visible
+                    RefreshAvatarDb();
+                    if (!string.IsNullOrEmpty(activityMessage))
+                    {
+                        ShowOverlayMessage("Success", activityMessage);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error adding/updating avatar in database");
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save avatar: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+
+        private async void OverlayUseAvatarButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is System.Windows.Controls.Button button && button.DataContext is UserAvatarViewModel vm)
+            {
+                if (!string.IsNullOrWhiteSpace(vm.AvatarId))
+                {
+                    // Call the load user function
+                    await _serviceRegistry.GetAvatarManager().SwitchAvatar(vm.AvatarId);
+                }
+            }
+        }
+
+        private async void OverlayReportAvatarButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is System.Windows.Controls.Button button && button.DataContext is UserAvatarViewModel vm)
+            {
+                if (!string.IsNullOrWhiteSpace(vm.AvatarId))
+                {
+                    // Call the load user function
+                    ReportAvatar(vm.AvatarId);
+                }
+            }
+        }
+
+        private void UserAvatarOverlaySaveChanges_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (sender is System.Windows.Controls.Button button && button.Tag is string source)
+                {
+                    if (source == "UserAvatarDataGrid")
+                    {
+                        string activityMessage = string.Empty;
+                        List<UserAvatarViewModel> avatars = UserAvatarDataGrid.ItemsSource as List<UserAvatarViewModel> ?? new List<UserAvatarViewModel>();
+                        foreach (var vm in avatars)
+                        {
+                            if (vm.CanAdd)
+                            {
+                                UpdateAvatarInfoResult result = _serviceRegistry.GetAvatarManager().InsertUpdateAvatarInfo(vm);
+                                if (result.Success)
+                                {
+                                    // Update view model to reflect database state
+                                    vm.ExistsInDatabase = true;
+                                    vm.DatabaseAlertType = vm.AlertType;
+                                    vm.UpdateAlertColors();
+                                    activityMessage += $"{result.Message}\n";
+
+                                    _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(vm.AvatarId, vm.AlertType);
+                                }
+                            }
+                        }
+                        // Refresh the avatars database view if it's visible
+                        RefreshAvatarDb();
+                        if (!string.IsNullOrEmpty(activityMessage))
+                        {
+                            ShowOverlayMessageOkCancel(
+                                "Success",
+                                activityMessage,
+                                MessageBoxButton.OK,
+                                MessageBoxImage.Information);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error adding/updating avatar in database");
+                ShowOverlayMessageOkCancel(
+                    "Error",
+                    $"Failed to save avatar: {ex.Message}",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private void UserAvatarOverlayUpdateAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (UserAvatarDataGrid.ItemsSource is List<UserAvatarViewModel> avatars)
+            {
+                foreach (var avatar in avatars)
+                {
+                    avatar.AlertType = AvatarSetAlertType;
+                    avatar.DatabaseAlertType = AvatarSetAlertType;
+                    avatar.UpdateAlertColors();
+                    _serviceRegistry.GetAvatarManager().UpdateAvatarGlobalBlocking(avatar.AvatarId, avatar.AlertType);
+                }
+            }
+        }
+
+        private void UserAvatarExportList_Click(object sender, RoutedEventArgs e)
+        {
+            if (UserAvatarDataGrid.ItemsSource is List<UserAvatarViewModel> avatars)
+            {
+                try
+                {
+                    string displayName = UserAvatarOverlayDisplayName.Text;
+                    byte[] excelData = _serviceRegistry.GetOfficeClient().ExportAvatarsToExcel(avatars, $"{displayName} Avatars");
+
+                    string desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                    string filePath = System.IO.Path.Combine(desktopPath, $"{displayName} Avatars.xlsx");
+                    System.IO.File.WriteAllBytes(filePath, excelData);
+
+                    ShowOverlayMessageOkCancel(
+                        "Export Successful",
+                        $"Avatars exported successfully to {filePath}",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "Error exporting avatars to Excel");
+                    ShowOverlayMessageOkCancel(
+                        "Error",
+                        $"Failed to export avatars: {ex.Message}",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error);
+                }
+            }
+        }
+
+        private void UserAvatarOverlayClose_Click(object sender, RoutedEventArgs e)
+        {
+            UserAvatarOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void UserAvatarDataGrid_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            // Check if we're over a ComboBox that's open - if so, let it handle the scroll
+            if (e.OriginalSource is FrameworkElement element)
+            {
+                // Walk up the visual tree to see if we're inside a ComboBox
+                DependencyObject parent = element;
+                while (parent != null)
+                {
+                    if (parent is System.Windows.Controls.ComboBox comboBox && comboBox.IsDropDownOpen)
+                    {
+                        // Let the ComboBox handle its own scrolling
+                        return;
+                    }
+                    parent = VisualTreeHelper.GetParent(parent);
+                }
+            }
+
+            // Forward the mouse wheel event to the ScrollViewer
+            if (UserAvatarScrollViewer != null)
+            {
+                e.Handled = true;
+                var scrollEvent = new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+                {
+                    RoutedEvent = UIElement.MouseWheelEvent,
+                    Source = sender
+                };
+                UserAvatarScrollViewer.RaiseEvent(scrollEvent);
+            }
+        }
+        #endregion
+
+        #region LineMatchers Event Handlers
+        private LineHandlerEditorViewModel? _lineHandlerEditorViewModel;
+
+        private void InitializeLineMatchersTab()
+        {
+            _lineHandlerEditorViewModel = new LineHandlerEditorViewModel(_serviceRegistry.GetConfigurationManager());
+
+            if (HandlersDataGrid != null)
+            {
+                HandlersDataGrid.ItemsSource = _lineHandlerEditorViewModel.Handlers;
+                HandlersDataGrid.SelectionChanged += HandlersDataGrid_SelectionChanged;
+                HandlersDataGrid.CellEditEnding += HandlersDataGrid_CellEditEnding;
+            }
+
+            if (ActionsDataGrid != null)
+            {
+                ActionsDataGrid.ItemsSource = _lineHandlerEditorViewModel.Actions;
+                ActionsDataGrid.SelectionChanged += ActionsDataGrid_SelectionChanged;
+                ActionsDataGrid.DragEnter += ActionsDataGrid_DragEnter;
+                ActionsDataGrid.DragOver += ActionsDataGrid_DragOver;
+                ActionsDataGrid.Drop += ActionsDataGrid_Drop;
+            }
+
+            // Wire up event handlers
+            if (SaveConfigButton != null) SaveConfigButton.Click += SaveConfigButton_Click;
+            if (ReloadConfigButton != null) ReloadConfigButton.Click += ReloadConfigButton_Click;
+            if (AddActionButton != null) AddActionButton.Click += AddActionButton_Click;
+            if (RemoveActionButton != null) RemoveActionButton.Click += RemoveActionButton_Click;
+            if (MoveActionUpButton != null) MoveActionUpButton.Click += MoveActionUpButton_Click;
+            if (MoveActionDownButton != null) MoveActionDownButton.Click += MoveActionDownButton_Click;
+            if (PatternTextBox != null) PatternTextBox.LostFocus += PatternTextBox_LostFocus;
+
+            // Populate dropdowns
+            InitializeComboBoxes();
+
+            // Bind handler details
+            BindHandlerDetails();
+        }
+
+        private void InitializeComboBoxes()
+        {
+            // Log Output Color options
+            if (LogOutputColorCombo != null)
+            {
+                LogOutputColorCombo.ItemsSource = Enum.GetValues(typeof(AnsiColor)).Cast<AnsiColor>().ToList();
+            }
+
+            // Pattern Type options
+            if (PatternTypeCombo != null)
+            {
+                PatternTypeCombo.ItemsSource = Enum.GetValues(typeof(PatternType)).Cast<PatternType>().ToList();
+            }
+
+            // Action Type options
+            if (ActionTypeCombo != null)
+            {
+                ActionTypeCombo.ItemsSource = Enum.GetValues(typeof(ActionType)).Cast<ActionType>().ToList();
+            }
+
+            // Handler Type options (for Add Handler)
+            // This will be used in a dialog/popup
+        }
+
+        private void BindHandlerDetails()
+        {
+            if (_lineHandlerEditorViewModel?.SelectedHandler != null)
+            {
+                var handler = _lineHandlerEditorViewModel.SelectedHandler;
+                if (HandlerTypeTextBlock != null) HandlerTypeTextBlock.Text = handler.HandlerTypeValue.ToString();
+                if (EnabledCheckBox != null) EnabledCheckBox.IsChecked = handler.Enabled;
+                if (LogOutputCheckBox != null) LogOutputCheckBox.IsChecked = handler.LogOutput;
+                if (LogOutputColorCombo != null) LogOutputColorCombo.SelectedItem =
+                    Enum.TryParse<AnsiColor>(handler.LogOutputColor, out var color) ? color : AnsiColor.White;
+                if (PatternTypeCombo != null) PatternTypeCombo.SelectedItem = handler.PatternTypeValue;
+                if (PatternTextBox != null) PatternTextBox.Text = handler.Pattern;
+                if (PatternErrorText != null) PatternErrorText.Text = "";
+
+                // Wire up change handlers
+                if (EnabledCheckBox != null) EnabledCheckBox.Checked -= EnabledCheckBox_Changed;
+                if (EnabledCheckBox != null) EnabledCheckBox.Unchecked -= EnabledCheckBox_Changed;
+                if (EnabledCheckBox != null)
+                {
+                    EnabledCheckBox.Checked += EnabledCheckBox_Changed;
+                    EnabledCheckBox.Unchecked += EnabledCheckBox_Changed;
+                }
+
+                if (LogOutputCheckBox != null) LogOutputCheckBox.Checked -= LogOutputCheckBox_Changed;
+                if (LogOutputCheckBox != null) LogOutputCheckBox.Unchecked -= LogOutputCheckBox_Changed;
+                if (LogOutputCheckBox != null)
+                {
+                    LogOutputCheckBox.Checked += LogOutputCheckBox_Changed;
+                    LogOutputCheckBox.Unchecked += LogOutputCheckBox_Changed;
+                }
+
+                if (LogOutputColorCombo != null) LogOutputColorCombo.SelectionChanged -= LogOutputColorCombo_SelectionChanged;
+                if (LogOutputColorCombo != null) LogOutputColorCombo.SelectionChanged += LogOutputColorCombo_SelectionChanged;
+
+                if (PatternTypeCombo != null) PatternTypeCombo.SelectionChanged -= PatternTypeCombo_SelectionChanged;
+                if (PatternTypeCombo != null) PatternTypeCombo.SelectionChanged += PatternTypeCombo_SelectionChanged;
+            }
+            else
+            {
+                ClearHandlerDetails();
+            }
+        }
+
+        private void ClearHandlerDetails()
+        {
+            if (HandlerTypeTextBlock != null) HandlerTypeTextBlock.Text = "";
+            if (EnabledCheckBox != null) EnabledCheckBox.IsChecked = false;
+            if (LogOutputCheckBox != null) LogOutputCheckBox.IsChecked = false;
+            if (LogOutputColorCombo != null) LogOutputColorCombo.SelectedIndex = -1;
+            if (PatternTypeCombo != null) PatternTypeCombo.SelectedIndex = -1;
+            if (PatternTextBox != null) PatternTextBox.Text = "";
+            if (PatternErrorText != null) PatternErrorText.Text = "";
+        }
+
+        private void HandlersDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (HandlersDataGrid?.SelectedItem is LineHandlerConfig handler)
+            {
+                _lineHandlerEditorViewModel!.SelectedHandler = handler;
+                BindHandlerDetails();
+                // Reset the ActionDetailsGrid when switching handlers
+                if (ActionDetailsGrid != null)
+                {
+                    ActionDetailsGrid.Children.Clear();
+                }
+            }
+        }
+
+        private void HandlersDataGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+        {
+            if (e.EditingElement is System.Windows.Controls.CheckBox checkBox && e.Row.Item is LineHandlerConfig handler)
+            {
+                handler.Enabled = checkBox.IsChecked ?? false;
+                // Update the detail panel checkbox to reflect the change
+                if (EnabledCheckBox != null)
+                {
+                    EnabledCheckBox.IsChecked = handler.Enabled;
+                }
+                SaveConfigAsync();
+            }
+        }
+
+        private void ActionsDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ActionsDataGrid?.SelectedItem is ActionBase action)
+            {
+                _lineHandlerEditorViewModel!.SelectedAction = action;
+                BindActionDetails(action);
+            }
+        }
+
+        private void BindActionDetails(ActionBase action)
+        {
+            if (ActionDetailsGrid == null) return;
+
+            ActionDetailsGrid.Children.Clear();
+
+            if (action is OSCActionConfig oscAction)
+            {
+                BuildOSCActionUI(oscAction);
+            }
+            else if (action is DelayActionConfig delayAction)
+            {
+                BuildDelayActionUI(delayAction);
+            }
+            else if (action is PlaySoundActionConfig soundAction)
+            {
+                BuildPlaySoundActionUI(soundAction);
+            }
+            else if (action is KeyStrokeConfig keyAction)
+            {
+                BuildKeyStrokeActionUI(keyAction);
+            }
+            else if (action is TTSActionConfig ttsAction)
+            {
+                BuildTTSActionUI(ttsAction);
+            }
+            else if (action is HTTPGetActionConfig httpGetAction)
+            {
+                BuildHTTPGetActionUI(httpGetAction);
+            }
+            else if (action is HTTPPostActionConfig httpPostAction)
+            {
+                BuildHTTPPostActionUI(httpPostAction);
+            }
+        }
+
+        private void BuildOSCActionUI(OSCActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Parameter Name
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var paramLabel = new TextBlock { Text = "Parameter Name:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(paramLabel, 0);
+            Grid.SetRow(paramLabel, 0);
+            var paramBox = new System.Windows.Controls.TextBox { Text = action.ParameterName ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(paramBox, 1);
+            Grid.SetRow(paramBox, 0);
+            paramBox.TextChanged += (s, e) => action.ParameterName = paramBox.Text;
+            grid.Children.Add(paramLabel);
+            grid.Children.Add(paramBox);
+
+            // OSC Type
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var typeLabel = new TextBlock { Text = "Type:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(typeLabel, 0);
+            Grid.SetRow(typeLabel, 1);
+            var typeCombo = new System.Windows.Controls.ComboBox { Height = 24, Margin = new Thickness(6, 4, 0, 4) };
+            typeCombo.ItemsSource = Enum.GetValues(typeof(VRChatOSCTypeEnum)).Cast<VRChatOSCTypeEnum>().ToList();
+            typeCombo.SelectedItem = action.OscValueType;
+            Grid.SetColumn(typeCombo, 1);
+            Grid.SetRow(typeCombo, 1);
+            typeCombo.SelectionChanged += (s, e) => { if (e.AddedItems.Count > 0 && e.AddedItems[0] is VRChatOSCTypeEnum t) action.OscValueType = t; };
+            grid.Children.Add(typeLabel);
+            grid.Children.Add(typeCombo);
+
+            // Value
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var valueLabel = new TextBlock { Text = "Value:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(valueLabel, 0);
+            Grid.SetRow(valueLabel, 2);
+            var valueBox = new System.Windows.Controls.TextBox { Text = action.Value ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(valueBox, 1);
+            Grid.SetRow(valueBox, 2);
+            valueBox.TextChanged += (s, e) => action.Value = valueBox.Text;
+            grid.Children.Add(valueLabel);
+            grid.Children.Add(valueBox);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildDelayActionUI(DelayActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var label = new TextBlock { Text = "Milliseconds:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(label, 0);
+            var box = new System.Windows.Controls.TextBox { Text = action.Milliseconds.ToString(), Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(box, 1);
+            box.TextChanged += (s, e) =>
+            {
+                if (int.TryParse(box.Text, out var ms)) action.Milliseconds = ms;
+            };
+            grid.Children.Add(label);
+            grid.Children.Add(box);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildPlaySoundActionUI(PlaySoundActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var label = new TextBlock { Text = "Sound File:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(label, 0);
+            var box = new System.Windows.Controls.TextBox { Text = action.SoundFile ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(box, 1);
+            box.TextChanged += (s, e) => action.SoundFile = box.Text;
+            grid.Children.Add(label);
+            grid.Children.Add(box);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildKeyStrokeActionUI(KeyStrokeConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Window Title
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var wLabel = new TextBlock { Text = "Window Title:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(wLabel, 0);
+            Grid.SetRow(wLabel, 0);
+            var wBox = new System.Windows.Controls.TextBox { Text = action.WindowTitle ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(wBox, 1);
+            Grid.SetRow(wBox, 0);
+            wBox.TextChanged += (s, e) => action.WindowTitle = wBox.Text;
+            grid.Children.Add(wLabel);
+            grid.Children.Add(wBox);
+
+            // Keys
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var kLabel = new TextBlock { Text = "Keys:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(kLabel, 0);
+            Grid.SetRow(kLabel, 1);
+            var kBox = new System.Windows.Controls.TextBox { Text = action.Keys ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(kBox, 1);
+            Grid.SetRow(kBox, 1);
+            kBox.TextChanged += (s, e) => action.Keys = kBox.Text;
+            grid.Children.Add(kLabel);
+            grid.Children.Add(kBox);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildTTSActionUI(TTSActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // Text
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var tLabel = new TextBlock { Text = "Text:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(tLabel, 0);
+            Grid.SetRow(tLabel, 0);
+            var tBox = new System.Windows.Controls.TextBox { Text = action.Text ?? "", Height = 60, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(tBox, 1);
+            Grid.SetRow(tBox, 0);
+            tBox.TextChanged += (s, e) => action.Text = tBox.Text;
+            grid.Children.Add(tLabel);
+            grid.Children.Add(tBox);
+
+            // Volume
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var vLabel = new TextBlock { Text = "Volume:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(vLabel, 0);
+            Grid.SetRow(vLabel, 1);
+            var vBox = new System.Windows.Controls.TextBox { Text = action.Volume.ToString(), Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(vBox, 1);
+            Grid.SetRow(vBox, 1);
+            vBox.TextChanged += (s, e) => { if (int.TryParse(vBox.Text, out var v)) action.Volume = v; };
+            grid.Children.Add(vLabel);
+            grid.Children.Add(vBox);
+
+            // Rate
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var rLabel = new TextBlock { Text = "Rate:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(rLabel, 0);
+            Grid.SetRow(rLabel, 2);
+            var rBox = new System.Windows.Controls.TextBox { Text = action.Rate.ToString(), Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(rBox, 1);
+            Grid.SetRow(rBox, 2);
+            rBox.TextChanged += (s, e) => { if (int.TryParse(rBox.Text, out var r)) action.Rate = r; };
+            grid.Children.Add(rLabel);
+            grid.Children.Add(rBox);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildHTTPGetActionUI(HTTPGetActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            
+            // URL
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var urlLabel = new TextBlock { Text = "URL:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(urlLabel, 0);
+            Grid.SetRow(urlLabel, 0);
+            var urlBox = new System.Windows.Controls.TextBox { Text = action.Url ?? "", Margin = new Thickness(6, 4, 0, 4) };            
+            Grid.SetColumn(urlBox, 1);
+            Grid.SetRow(urlBox, 0);
+            urlBox.TextChanged += (s, e) => action.Url = urlBox.Text;
+            grid.Children.Add(urlLabel);
+            grid.Children.Add(urlBox);
+
+            // Cookies
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var cookiesLabel = new TextBlock { Text = "Cookies:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(cookiesLabel, 0);
+            Grid.SetRow(cookiesLabel, 1);
+            var cookiesBox = new System.Windows.Controls.TextBox { Text = action.cookies ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(cookiesBox, 1);
+            Grid.SetRow(cookiesBox, 1);
+            cookiesBox.TextChanged += (s, e) => action.cookies = cookiesBox.Text;
+            grid.Children.Add(cookiesLabel);
+            grid.Children.Add(cookiesBox);
+
+            // Timeout
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var rLabel = new TextBlock { Text = "Timeout:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(rLabel, 0);
+            Grid.SetRow(rLabel, 2);
+            var rBox = new System.Windows.Controls.TextBox { Text = action.timeout.ToString(), Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(rBox, 1);
+            Grid.SetRow(rBox, 2);
+            rBox.TextChanged += (s, e) => { if (int.TryParse(rBox.Text, out var r)) action.timeout = r; };
+            grid.Children.Add(rLabel);
+            grid.Children.Add(rBox);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private void BuildHTTPPostActionUI(HTTPPostActionConfig action)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            // URL
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var urlLabel = new TextBlock { Text = "URL:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(urlLabel, 0);
+            Grid.SetRow(urlLabel, 0);
+            var urlBox = new System.Windows.Controls.TextBox { Text = action.Url ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(urlBox, 1);
+            Grid.SetRow(urlBox, 0);
+            urlBox.TextChanged += (s, e) => action.Url = urlBox.Text;
+            grid.Children.Add(urlLabel);
+            grid.Children.Add(urlBox);
+
+            // Cookies
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var cookiesLabel = new TextBlock { Text = "Cookies:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(cookiesLabel, 0);
+            Grid.SetRow(cookiesLabel, 1);
+            var cookiesBox = new System.Windows.Controls.TextBox { Text = action.cookies ?? "", Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(cookiesBox, 1);
+            Grid.SetRow(cookiesBox, 1);
+            cookiesBox.TextChanged += (s, e) => action.cookies = cookiesBox.Text;
+            grid.Children.Add(cookiesLabel);
+            grid.Children.Add(cookiesBox);
+
+
+            // Timeout
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var rLabel = new TextBlock { Text = "Timeout:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(rLabel, 0);
+            Grid.SetRow(rLabel, 2);
+            var rBox = new System.Windows.Controls.TextBox { Text = action.timeout.ToString(), Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(rBox, 1);
+            Grid.SetRow(rBox, 2);
+            rBox.TextChanged += (s, e) => { if (int.TryParse(rBox.Text, out var r)) action.timeout = r; };
+            grid.Children.Add(rLabel);
+            grid.Children.Add(rBox);
+
+            // Body
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var bodyLabel = new TextBlock { Text = "Body:", VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(bodyLabel, 0);
+            Grid.SetRow(bodyLabel, 3);
+            var bodyBox = new System.Windows.Controls.TextBox { Text = action.payload ?? "", Height = 160, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 0, 4) };
+            Grid.SetColumn(bodyBox, 1);
+            Grid.SetRow(bodyBox, 3);
+            bodyBox.TextChanged += (s, e) => action.payload = bodyBox.Text;
+            grid.Children.Add(bodyLabel);
+            grid.Children.Add(bodyBox);
+
+            ActionDetailsGrid!.Children.Add(grid);
+        }
+
+        private async void SaveConfigButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel != null)
+            {
+                if (SavingProgress != null) SavingProgress.Visibility = Visibility.Visible;
+                if (StatusText != null) StatusText.Text = "Saving...";
+
+                var success = await _lineHandlerEditorViewModel.SaveHandlers();
+
+                if (SavingProgress != null) SavingProgress.Visibility = Visibility.Collapsed;
+                if (StatusText != null) StatusText.Text = success ? "Configuration saved successfully" : "Failed to save configuration";
+            }
+        }
+
+        private void ReloadConfigButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel != null)
+            {
+                _lineHandlerEditorViewModel.LoadHandlers();
+                _lineHandlerEditorViewModel.SelectedHandler = _lineHandlerEditorViewModel.Handlers.FirstOrDefault();
+                if (StatusText != null) StatusText.Text = "Configuration reloaded";
+            }
+        }
+
+        private void AddActionButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (ActionTypeCombo?.SelectedItem is ActionType actionType && _lineHandlerEditorViewModel != null)
+            {
+                _lineHandlerEditorViewModel.AddAction(actionType);
+                SaveConfigAsync();
+            }
+        }
+
+        private async void RemoveActionButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedAction != null)
+            {
+                var result = await ShowOverlayMessageOkCancelAsync(
+                    "Confirm Removal",
+                    $"Remove this action?",
+                    System.Windows.MessageBoxButton.YesNo, 
+                    System.Windows.MessageBoxImage.Question);
+
+                if (result == System.Windows.MessageBoxResult.Yes)
+                {
+                    _lineHandlerEditorViewModel.RemoveAction(_lineHandlerEditorViewModel.SelectedAction);
+                }
+            }
+        }
+
+        private void MoveActionUpButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedAction != null)
+            {
+                var action = _lineHandlerEditorViewModel.SelectedAction;
+                _lineHandlerEditorViewModel.MoveActionUp(action);
+                _lineHandlerEditorViewModel.SelectedAction = action;
+                if (ActionsDataGrid != null)
+                {
+                    ActionsDataGrid.SelectedItem = action;
+                    ActionsDataGrid.ScrollIntoView(action);
+                }
+                SaveConfigAsync();
+            }
+        }
+
+        private void MoveActionDownButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedAction != null)
+            {
+                var action = _lineHandlerEditorViewModel.SelectedAction;
+                _lineHandlerEditorViewModel.MoveActionDown(action);
+                _lineHandlerEditorViewModel.SelectedAction = action;
+                if (ActionsDataGrid != null)
+                {
+                    ActionsDataGrid.SelectedItem = action;
+                    ActionsDataGrid.ScrollIntoView(action);
+                }
+                SaveConfigAsync();
+            }
+        }
+
+        private ActionBase? _draggedAction;
+
+        private void ActionsDataGrid_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (ActionsDataGrid?.SelectedItem is ActionBase action)
+            {
+                _draggedAction = action;
+                try
+                {
+                    System.Windows.DragDrop.DoDragDrop(ActionsDataGrid, action, System.Windows.DragDropEffects.Move);
+                }
+                catch
+                {
+                    // Drag-drop operation failed or was cancelled
+                }
+                _draggedAction = null;
+            }
+        }
+
+        private void ActionsDataGrid_DragEnter(object sender, System.Windows.DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(typeof(ActionBase)))
+            {
+                e.Effects = System.Windows.DragDropEffects.None;
+                e.Handled = true;
+            }
+        }
+
+        private void ActionsDataGrid_DragOver(object sender, System.Windows.DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(typeof(ActionBase)))
+            {
+                e.Effects = System.Windows.DragDropEffects.Move;
+            }
+            else
+            {
+                e.Effects = System.Windows.DragDropEffects.None;
+            }
+            e.Handled = true;
+        }
+
+        private void ActionsDataGrid_Drop(object sender, System.Windows.DragEventArgs e)
+        {
+            if (e.Data.GetData(typeof(ActionBase)) is ActionBase draggedAction)
+            {
+                if (ActionsDataGrid?.SelectedItem is ActionBase targetAction && draggedAction != targetAction)
+                {
+                    // Reorder actions
+                    if (_lineHandlerEditorViewModel?.SelectedHandler != null)
+                    {
+                        int draggedIndex = _lineHandlerEditorViewModel.SelectedHandler.Actions.IndexOf(draggedAction);
+                        int targetIndex = _lineHandlerEditorViewModel.SelectedHandler.Actions.IndexOf(targetAction);
+
+                        if (draggedIndex >= 0 && targetIndex >= 0 && draggedIndex != targetIndex)
+                        {
+                            _lineHandlerEditorViewModel.SelectedHandler.Actions.RemoveAt(draggedIndex);
+                            int insertIndex = draggedIndex < targetIndex ? targetIndex - 1 : targetIndex;
+                            _lineHandlerEditorViewModel.SelectedHandler.Actions.Insert(insertIndex, draggedAction);
+
+                            // Update observable collection
+                            int draggedObservableIndex = _lineHandlerEditorViewModel.Actions.IndexOf(draggedAction);
+                            int targetObservableIndex = _lineHandlerEditorViewModel.Actions.IndexOf(targetAction);
+
+                            if (draggedObservableIndex >= 0 && targetObservableIndex >= 0)
+                            {
+                                _lineHandlerEditorViewModel.Actions.RemoveAt(draggedObservableIndex);
+                                int insertObservableIndex = draggedObservableIndex < targetObservableIndex ? targetObservableIndex - 1 : targetObservableIndex;
+                                _lineHandlerEditorViewModel.Actions.Insert(insertObservableIndex, draggedAction);
+                            }
+
+                            // Maintain selection on the dragged item
+                            _lineHandlerEditorViewModel.SelectedAction = draggedAction;
+                            if (ActionsDataGrid != null)
+                            {
+                                ActionsDataGrid.SelectedItem = draggedAction;
+                                ActionsDataGrid.ScrollIntoView(draggedAction);
+                            }
+                            SaveConfigAsync();
+                        }
+                    }
+                }
+            }
+            e.Handled = true;
+        }
+
+        private async void SaveConfigAsync()
+        {
+            if (_lineHandlerEditorViewModel != null && StatusText != null)
+            {
+                StatusText.Text = "Saving configuration...";
+                bool success = await _lineHandlerEditorViewModel.SaveHandlers();
+                StatusText.Text = success ? "Configuration saved" : "Failed to save configuration";
+            }
+        }
+
+        private void PatternTextBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel != null && PatternTextBox != null)
+            {
+                _lineHandlerEditorViewModel.ValidatePattern(PatternTextBox.Text);
+                if (_lineHandlerEditorViewModel.SelectedHandler != null)
+                {
+                    _lineHandlerEditorViewModel.SelectedHandler.Pattern = PatternTextBox.Text;
+                }
+
+                if (PatternErrorText != null)
+                {
+                    PatternErrorText.Text = _lineHandlerEditorViewModel.PatternValidationError ?? "";
+                }
+            }
+        }
+
+        private void EnabledCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedHandler != null && EnabledCheckBox != null)
+            {
+                _lineHandlerEditorViewModel.SelectedHandler.Enabled = EnabledCheckBox.IsChecked ?? false;
+                // Refresh the DataGrid to show the updated value
+                if (HandlersDataGrid != null)
+                {
+                    HandlersDataGrid.Items.Refresh();
+                }
+                SaveConfigAsync();
+            }
+        }
+
+        private void LogOutputCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedHandler != null && LogOutputCheckBox != null)
+            {
+                _lineHandlerEditorViewModel.SelectedHandler.LogOutput = LogOutputCheckBox.IsChecked ?? false;
+            }
+        }
+
+        private void LogOutputColorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedHandler != null && LogOutputColorCombo?.SelectedItem is AnsiColor color)
+            {
+                _lineHandlerEditorViewModel.SelectedHandler.LogOutputColor = color.ToString();
+            }
+        }
+
+        private void PatternTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_lineHandlerEditorViewModel?.SelectedHandler != null && PatternTypeCombo?.SelectedItem is PatternType patternType)
+            {
+                _lineHandlerEditorViewModel.SelectedHandler.PatternTypeValue = patternType;
+            }
+        }
+        #endregion
+
+        #region VRChat Credentials Overlay
+        private void VRChatUserCredentialsOverlay_OkButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (VRChatUserCredentialsOverlay != null)
+            {
+                var username = OverlayVRChatUserIdTextBox.Text;
+                var password = OverlayVRChatPasswordTextBox.Text;
+                var seedKey = OverlayVRChatTwoFASeedTextBox.Text;
+                // Save credentials securely
+                // Hide the overlay
+                VRChatUserCredentialsOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void VRChatUserCredentialsOverlay_CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (VRChatUserCredentialsOverlay != null)
+            {
+                // Hide the overlay without saving
+                VRChatUserCredentialsOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+        #endregion
+
+        #region VRChat OTP Overlay
+        private void VRChatOTPOverlay_OkButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (VRChatOTPOverlay != null)
+            {
+                var code = OverlayVRChatOTPTextBox.Text;
+                // Save OTP code securely
+                // Hide the overlay
+                VRChatOTPOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void VRChatOTPOverlay_CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (VRChatOTPOverlay != null)
+            {
+                // Hide the overlay without saving
+                VRChatOTPOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
         #endregion
     }
 
@@ -5417,6 +7913,20 @@ namespace Tailgrab.PlayerManagement
         private bool IsFriend {  get; set; }
         public string ProfileUrl { get; set; }
         public TrustClassEnum UserTrustClass { get; set; }
+
+        private bool _isSelected = false;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    OnPropertyChanged(nameof(IsSelected));
+                }
+            }
+        }
 
         public AgeVerificationEnum AgeVerified { get; set; }
 
@@ -5471,7 +7981,7 @@ namespace Tailgrab.PlayerManagement
         {
             UserId = p.UserId;
             DisplayName = p.DisplayName;
-            AvatarName = p.AvatarName;
+            AvatarName = !string.IsNullOrWhiteSpace(p.AvatarId) ? $"{p.AvatarName} ({p.AvatarId})" : p.AvatarName;
             PenActivity = p.PenActivity;
             LastStickerUrl = p.LastStickerUrl;
             LastStickerImageUrl = p.LastStickerUrl;
@@ -5487,7 +7997,7 @@ namespace Tailgrab.PlayerManagement
             ProfileUrl = p.ProfileImage;
             UserTrustClass = p.UserTrustClass;
             AgeVerified = p.AgeVerified;
-
+            IsSelected = p.IsSelected;
 
             PopulateCollectionsFromPlayer(p); ;
         }
@@ -5498,7 +8008,8 @@ namespace Tailgrab.PlayerManagement
 
             if (UserId != p.UserId) { UserId = p.UserId; changed = true; }
             if (DisplayName != p.DisplayName) { DisplayName = p.DisplayName; changed = true; }
-            if (AvatarName != p.AvatarName) { AvatarName = p.AvatarName; changed = true; }
+            var avatarName = !string.IsNullOrWhiteSpace(p.AvatarId) ? $"{p.AvatarName} ({p.AvatarId})" : p.AvatarName;
+            if (AvatarName != avatarName) { AvatarName = avatarName; changed = true; }
             if (PenActivity != p.PenActivity) { PenActivity = p.PenActivity; changed = true; }
             if (LastStickerUrl != p.LastStickerUrl) { LastStickerUrl = p.LastStickerUrl; LastStickerImageUrl = p.LastStickerUrl; changed = true; }
 
@@ -5517,6 +8028,7 @@ namespace Tailgrab.PlayerManagement
             if (ProfileUrl != p.ProfileImage) { ProfileUrl = p.ProfileImage; changed = true; }
             if (UserTrustClass != p.UserTrustClass) { UserTrustClass = p.UserTrustClass; changed = true; }
             if (AgeVerified != p.AgeVerified) { AgeVerified = p.AgeVerified; changed = true; }
+            if (IsSelected != p.IsSelected) { IsSelected = p.IsSelected; changed = true; }
 
             if (changed) OnPropertyChanged(string.Empty);
 
@@ -5545,6 +8057,7 @@ namespace Tailgrab.PlayerManagement
             sb.AppendLine($"ProfileUrl: {ProfileUrl}");
             sb.AppendLine($"UserTrustClass: {UserTrustClass}");
             sb.AppendLine($"AgeVerified: {AgeVerified}");
+            sb.AppendLine($"IsSelected: {IsSelected}"); 
             return sb.ToString();
         }
 
@@ -5649,6 +8162,18 @@ namespace Tailgrab.PlayerManagement
     {
         public string DisplayName { get; set; } = displayName;
         public string Value { get; set; } = value;
+
+        public override string ToString() => DisplayName;
+    }
+    #endregion
+
+
+    #region Support DTO Classes
+    public class AvatarInfoDTO(string avatarId, AlertTypeEnum alertType, bool exists)
+    {
+        public string AvatarId { get; set; } = avatarId;
+        public AlertTypeEnum AlertType { get; set; } = alertType;
+        public bool Exists { get; set; } = exists;
     }
     #endregion
 }
