@@ -1,5 +1,4 @@
-﻿using NLog;
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using Tailgrab.PlayerManagement;
 using WpfBrush = System.Windows.Media.Brush;
 

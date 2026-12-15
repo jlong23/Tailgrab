@@ -1,9 +1,6 @@
 ﻿using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NLog;
-using System.IO;
-using System.Windows;
-using System.Windows.Forms.VisualStyles;
 
 namespace Tailgrab.Clients.Audio
 {

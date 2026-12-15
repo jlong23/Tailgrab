@@ -1,14 +1,11 @@
 ﻿using ConcurrentPriorityQueue.Core;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using NLog;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -21,7 +18,6 @@ using Tailgrab.Clients.XSOverlay;
 using Tailgrab.Common;
 using Tailgrab.Events.Internal;
 using Tailgrab.Events.VRChat;
-using Tailgrab.MCP.Tools;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.Views;
@@ -521,8 +517,8 @@ namespace Tailgrab.Manager
             {
                 // Play alert sound based on the highest alert type found for the avatar
                 AlertTypeEnum maxAlertType = bannedAvatars[0].AlertType;
-                SoundManager soundManager = _serviceRegistry.GetSoundManager();
-                soundManager.PlayAlertSound(CommonConst.Avatar_Alert_Key, maxAlertType);
+                SoundManager? soundManager = _serviceRegistry.GetSoundManager();
+                soundManager?.PlayAlertSound(CommonConst.Avatar_Alert_Key, maxAlertType);
 
                 return bannedAvatars[0];
             }

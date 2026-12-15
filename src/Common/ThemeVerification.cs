@@ -1,7 +1,5 @@
 using NLog;
-using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using WPFApplication = System.Windows.Application;
 using WPFTextBox = System.Windows.Controls.TextBox;
 using WPFListView = System.Windows.Controls.ListView;
@@ -24,7 +22,6 @@ using WPFProgressBar = System.Windows.Controls.ProgressBar;
 using WPFSlider = System.Windows.Controls.Slider;
 using WPFGridViewColumnHeader = System.Windows.Controls.GridViewColumnHeader;
 using WPFDataGridColumnHeader = System.Windows.Controls.Primitives.DataGridColumnHeader;
-using WPFPopup = System.Windows.Controls.Primitives.Popup;
 using WPFThumb = System.Windows.Controls.Primitives.Thumb;
 
 namespace Tailgrab.Common;

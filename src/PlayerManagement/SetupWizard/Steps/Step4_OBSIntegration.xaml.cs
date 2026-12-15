@@ -1,7 +1,5 @@
 using NLog;
 using System.Windows;
-using System.Windows.Controls;
-using Tailgrab.Clients.OBS;
 using Tailgrab.Common;
 
 namespace Tailgrab.PlayerManagement.SetupWizard.Steps

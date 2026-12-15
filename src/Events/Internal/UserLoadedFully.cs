@@ -1,7 +1,4 @@
-﻿using Tailgrab.Clients.Ollama;
-using Tailgrab.Models;
-
-namespace Tailgrab.Events.Internal
+﻿namespace Tailgrab.Events.Internal
 {
     public class UserLoadedFullyEvent : IInternalEvent
     {

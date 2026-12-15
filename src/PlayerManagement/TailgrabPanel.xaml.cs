@@ -1,4 +1,3 @@
-using Microsoft.VisualBasic.ApplicationServices;
 using NLog;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -9,7 +8,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Tailgrab.Clients.Audio;
 using Tailgrab.Clients.Github;
 using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.Ollama;
@@ -902,8 +900,8 @@ namespace Tailgrab.PlayerManagement
 
         private void LoadAlertClassSettings()
         {
-            SoundManager soundManager = _serviceRegistry.GetSoundManager();
-            List<string> sounds = soundManager.GetAvailableSounds();
+            SoundManager? soundManager = _serviceRegistry.GetSoundManager();
+            List<string> sounds = soundManager?.GetAvailableSounds() ?? new List<string>();
             AlertSoundOptions = [.. sounds.Select(s => new AlertSoundOption(s, s))];
 
             // Avatar Alerts
@@ -978,8 +976,8 @@ namespace Tailgrab.PlayerManagement
         {
             if (sender is System.Windows.Controls.Button button && button.Tag is string soundName)
             {
-                SoundManager soundManager = _serviceRegistry.GetSoundManager();
-                soundManager.PlaySound(soundName);
+                SoundManager? soundManager = _serviceRegistry.GetSoundManager();
+                soundManager?.PlaySound(soundName);
             }
         }
 
@@ -1123,7 +1121,7 @@ namespace Tailgrab.PlayerManagement
             {
                 if (_channel01SelectedDevice != value)
                 {
-                    _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(1, value ?? string.Empty, Channel01Volume, IsChannel01Muted);
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, value ?? string.Empty, Channel01Volume, IsChannel01Muted);
                     _channel01SelectedDevice = value;
                     OnPropertyChanged(nameof(Channel01SelectdDevice));
                 }
@@ -1132,12 +1130,12 @@ namespace Tailgrab.PlayerManagement
 
         public float Channel01Volume
         {
-            get => _serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(1)?.Volume ?? 0.75f;
+            get => _serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.Volume ?? 0.75f;
             set
             {
-                if (_serviceRegistry.GetMultiDevicePlayer() != null)
+                if (_serviceRegistry.GetSoundManager() != null)
                 {
-                    _serviceRegistry?.GetMultiDevicePlayer()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, value, IsChannel01Muted);
+                    _serviceRegistry?.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, value, IsChannel01Muted);
                     OnPropertyChanged(nameof(Channel01Volume));
                 }
             }
@@ -1147,18 +1145,18 @@ namespace Tailgrab.PlayerManagement
         {
             get
             {
-                bool enabled = _serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(1)?.IsMuted ?? false;
+                bool enabled = _serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.IsMuted ?? false;
                 Channel01IndicatorColors(enabled);
 
                 return enabled;
             }
             set
             {
-                if (_serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(1)?.IsMuted != value)
+                if (_serviceRegistry.GetSoundManager()?.GetChannelSettings(1)?.IsMuted != value)
                 {
                     OnPropertyChanged(nameof(IsChannel01Muted));
                     SoundManager.EnableSounds = value;
-                    _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, Channel01Volume, value);
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, Channel01Volume, value);
                     Channel01IndicatorColors(value);
 
                     _serviceRegistry.PublishVoiceCloneSpeechEvent(
@@ -1172,7 +1170,7 @@ namespace Tailgrab.PlayerManagement
 
         private void Channel01VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, (float)e.NewValue, IsChannel01Muted);
+            _serviceRegistry.GetSoundManager()?.SetChannelSettings(1, Channel01SelectdDevice ?? string.Empty, (float)e.NewValue, IsChannel01Muted);
         }
 
         private async void ToolBarClick_Channel01Mute(object sender, RoutedEventArgs e)
@@ -1227,7 +1225,7 @@ namespace Tailgrab.PlayerManagement
             {
                 if (_channel02SelectedDevice != value)
                 {
-                    _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(2, value ?? string.Empty, Channel02Volume, IsChannel02Muted);
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, value ?? string.Empty, Channel02Volume, IsChannel02Muted);
                     _channel02SelectedDevice = value;
                     OnPropertyChanged(nameof(Channel02SelectdDevice));
                 }
@@ -1236,10 +1234,10 @@ namespace Tailgrab.PlayerManagement
 
         public float Channel02Volume
         {
-            get => _serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(2)?.Volume ?? 0.25f;
+            get => _serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.Volume ?? 0.25f;
             set
             {
-                _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, value, IsChannel02Muted);
+                _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, value, IsChannel02Muted);
                 OnPropertyChanged(nameof(Channel02Volume));
             }
         }
@@ -1248,7 +1246,7 @@ namespace Tailgrab.PlayerManagement
         {
             get
             {
-                bool enabled = _serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(2)?.IsMuted ?? false;
+                bool enabled = _serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.IsMuted ?? false;
                 Channel02IndicatorColors(enabled);
 
                 return enabled;
@@ -1256,11 +1254,11 @@ namespace Tailgrab.PlayerManagement
 
             set
             {
-                if (_serviceRegistry.GetMultiDevicePlayer()?.GetChannelSettings(2)?.IsMuted != value)
+                if (_serviceRegistry.GetSoundManager()?.GetChannelSettings(2)?.IsMuted != value)
                 {
                     OnPropertyChanged(nameof(IsChannel02Muted));
                     SoundManager.EnableSounds = value;
-                    _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, Channel02Volume, value);
+                    _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, Channel02SelectdDevice ?? string.Empty, Channel02Volume, value);
                     Channel02IndicatorColors(value);
 
                     _serviceRegistry.PublishVoiceCloneSpeechEvent(
@@ -1274,7 +1272,7 @@ namespace Tailgrab.PlayerManagement
 
         private void Channel02VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            _serviceRegistry.GetMultiDevicePlayer()?.SetChannelSettings(2, _channel02SelectedDevice ?? string.Empty, (float)e.NewValue, IsChannel02Muted);
+            _serviceRegistry.GetSoundManager()?.SetChannelSettings(2, _channel02SelectedDevice ?? string.Empty, (float)e.NewValue, IsChannel02Muted);
         }
 
         private async void ToolBarClick_Channel02Mute(object sender, RoutedEventArgs e)
@@ -1409,11 +1407,11 @@ namespace Tailgrab.PlayerManagement
             InitializeComponent();
             DataContext = this;
 
-            // Subscribe to output device changes from MultiDevicePlayer
-            var multiDevicePlayer = _serviceRegistry.GetMultiDevicePlayer();
-            if (multiDevicePlayer != null)
+            // Subscribe to output device changes from SoundManager
+            var soundManager = _serviceRegistry.GetSoundManager();
+            if (soundManager != null)
             {
-                multiDevicePlayer.OutputDeviceChanged += (s, e) =>
+                soundManager.OutputDeviceChanged += (s, e) =>
                 {
                     Channel01SelectdDevice = e.DeviceFriendlyName;
                 };
@@ -1480,7 +1478,7 @@ namespace Tailgrab.PlayerManagement
             GroupDbItems = new GroupVirtualizingCollection(_serviceRegistry);
             GroupDbView = CollectionViewSource.GetDefaultView(GroupDbItems);
 
-            // Group collection is ordered by GroupName at source
+            // User collection is ordered by GroupName at source
             UserDbItems = new UserVirtualizingCollection(_serviceRegistry);
             UserDbView = CollectionViewSource.GetDefaultView(UserDbItems);
 
@@ -1611,8 +1609,8 @@ namespace Tailgrab.PlayerManagement
             // Set the default output device and load available voice clone profiles
             try
             {
-                OutputDevices = MultiDevicePlayer.GetAvailableOutputDevices();
-                Channel01SelectdDevice = MultiDevicePlayer.GetDefaultOutputDevice();
+                OutputDevices = _serviceRegistry.GetSoundManager()?.GetAvailableOutputDevices() ?? new List<string>();
+                Channel01SelectdDevice = _serviceRegistry.GetSoundManager()?.GetDefaultOutputDevice();
                 VoiceCloneProfiles = _serviceRegistry.GetOmniVoiceClient()?.GetAvailableVoiceCloneProfiles() ?? new List<string>();
                 if (VoiceCloneProfiles.Count == 0)
                 {
@@ -2871,7 +2869,7 @@ namespace Tailgrab.PlayerManagement
                 PlayerViewModel pvm = SelectedActive;
                 foreach (PlayerViewModel pvm2 in ActivePlayers)
                 {
-                    if( pvm.AvatarName == pvm2.AvatarName)
+                    if( pvm.AvatarName.Equals(pvm2.AvatarName, StringComparison.OrdinalIgnoreCase))
                     {
                         // Ban each user with the same Avatar
                         BanMgmtBanAllGroups(pvm2.UserId);
@@ -2966,6 +2964,32 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private void ViewModerationReports_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not System.Windows.Documents.Hyperlink hyperlink) return;
+
+            // The DataContext should be the PlayerViewModel
+            if (hyperlink.DataContext is UserInfoViewModel pvm)
+            {
+                string userId = pvm.UserId;
+                SwitchToModerationReportsTab(sender, userId);
+            }
+        }
+
+        private void SwitchToModerationReportsTab(object sender, string userId)
+        {
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                // Set the user ID in Moderation Reports tab
+                ModerationUserIdFilterBox.Text = userId;
+
+                // Activate the Moderation Reports tab (index 4) in main TabControl
+                MainTabControl.SelectedIndex = 4;
+
+                // Call the apply filter function
+                ModerationDbApplyFilter_Click(sender, null);
+            }
+        }
 
         private void BanAvatarOwner_Click(object sender, RoutedEventArgs e)
         {
@@ -5287,7 +5311,7 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        private void ModerationDbApplyFilter_Click(object sender, RoutedEventArgs e)
+        private void ModerationDbApplyFilter_Click(object sender, RoutedEventArgs? e)
         {
             ApplyModerationDbFilter(ModerationUserIdFilterBox.Text, ModerationContentIdFilterBox.Text);
         }

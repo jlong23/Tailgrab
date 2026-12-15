@@ -786,8 +786,8 @@ namespace Tailgrab.PlayerManagement
                     $"<b>{player.DisplayName}</b> a VRChat Client LIFTUP Error.",
                     groupAlert));
 
-                SoundManager soundManager = _ServiceRegistry.GetSoundManager();
-                soundManager.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
+                SoundManager? soundManager = _ServiceRegistry.GetSoundManager();
+                soundManager?.PlayAlertSound(CommonConst.Group_Alert_Key, AlertTypeEnum.Crasher);
 
                 return;
             }

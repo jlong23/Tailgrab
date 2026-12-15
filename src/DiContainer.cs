@@ -1,10 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
-using Tailgrab;
 using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.Office;
 using Tailgrab.MCP;
 using Tailgrab.MCP.Services;
-using Tailgrab.MCP.Tools;
 
 namespace Tailgrab.DependencyInjection;
 

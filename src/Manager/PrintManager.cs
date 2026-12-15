@@ -1,5 +1,4 @@
-﻿using ConcurrentPriorityQueue.Core;
-using NLog;
+﻿using NLog;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Tailgrab.Clients.Ollama;

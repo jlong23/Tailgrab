@@ -169,6 +169,7 @@
     <sys:String x:Key="UI.Tab.KnownUsers.Column.ProfileEvaluationDateTime">Profile Evaluation DateTime</sys:String>
     <sys:String x:Key="UI.Tab.KnownUsers.Column.EvaluationFirstLine">AI Evaluation</sys:String>
     <sys:String x:Key="UI.Tab.KnownUsers.Column.ModerationRecordCount">Mod Rpt</sys:String>
+    <sys:String x:Key="UI.Tab.KnownUsers.Column.ViewReports">View Reports</sys:String>
     <sys:String x:Key="UI.Tab.KnownUsers.Column.ModeratedLastDateTime">Rpt Date</sys:String>
 
 

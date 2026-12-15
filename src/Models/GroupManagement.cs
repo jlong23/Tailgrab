@@ -1,9 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using Tailgrab.Common;
-
-namespace Tailgrab.src.Models
+﻿namespace Tailgrab.src.Models
 {
     public partial class GroupManagement
     {

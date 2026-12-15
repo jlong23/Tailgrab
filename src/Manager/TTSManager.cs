@@ -1,10 +1,7 @@
 ﻿using ConcurrentPriorityQueue.Core;
-using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using NLog;
 using System.Diagnostics.CodeAnalysis;
 using System.Speech.Synthesis;
-using Tailgrab.Clients.Omnivoice;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Tailgrab.Manager
 {

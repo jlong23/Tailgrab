@@ -13,7 +13,6 @@ using Tailgrab.Common;
 using Tailgrab.PlayerManagement.SetupWizard;
 using VRChat.API.Client;
 using VRChat.API.Model;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Tailgrab.Clients.VRChat
 {
@@ -159,16 +158,18 @@ namespace Tailgrab.Clients.VRChat
                 // User is Lt_Shadow of Furry Hideout
                 try
                 {
-                    var user = _vrchat.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
-                    if (user.Value != null)
+                    var user = _vrchat?.Users.GetUser("usr_bacb7ae8-4774-4dc0-84da-ce25e35d5bad");
+                    if (user !=null && user.Value != null)
                     {
-                        var cookies = _vrchat.GetCookies();
-                        PersistCookies(cookies);
+                        var cookies = _vrchat?.GetCookies();
+                        if(cookies != null)
+                            PersistCookies(cookies);
                         return true;
                     }
                 }
                 catch (Exception ex2)
                 {
+                    logger.Error(ex2, $"Failed to Log Into VRC and to save cookies': {ex2.Message}");
                 }
 
                 logger.Error(ex, $"Failed to Log Into VRC and to save cookies': {ex.Message}");
@@ -424,12 +425,12 @@ namespace Tailgrab.Clients.VRChat
                 // Refresh the cache if the entry is older than the timeout
                 if ((DateTime.UtcNow - cachedProfile.LastFetched).TotalSeconds > CacheUserTimeoutSeconds)
                 {
-                    logger.Info($"Cached profile for user {userId} has expired, removing from cache.");
+                    logger.Debug($"Cached profile for user {userId} has expired, removing from cache.");
                     _userProfileCache.Remove(userId);
                 }
                 else
                 {
-                    logger.Info($"Returning cached profile for user {userId}.");
+                    logger.Debug($"Returning cached profile for user {userId}.");
                     return cachedProfile;
                 }
             }
@@ -534,7 +535,7 @@ namespace Tailgrab.Clients.VRChat
             {
                 if ((DateTime.UtcNow - entry.LastFetched).TotalSeconds > CacheUserTimeoutSeconds)
                 {
-                    logger.Info($"Cached profile for user {entry.UserId} has expired, removing from cache.");
+                    logger.Debug($"Cached profile for user {entry.UserId} has expired, removing from cache.");
                     _userProfileCache.Remove(entry.UserId);
                 }
             }

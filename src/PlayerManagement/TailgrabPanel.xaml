@@ -28,6 +28,7 @@ Title="Tailgrab Player Panel"
             <convert:SoundNotNoneConverter x:Key="SoundNotNoneConverter"/>
             <convert:StringNotNullOrEmptyConverter x:Key="StringNotNullOrEmptyConverter"/>
             <convert:EnumToBooleanConverter x:Key="EnumToBooleanConverter"/>
+            <convert:GreaterThanZeroToVisibilityConverter x:Key="GreaterThanZeroToVisibilityConverter"/>
             <convert:MessageBoxButtonToOKVisibilityConverter x:Key="MessageBoxButtonToOKVisibilityConverter"/>
             <convert:MessageBoxButtonToYesVisibilityConverter x:Key="MessageBoxButtonToYesVisibilityConverter"/>
             <convert:MessageBoxButtonToNoVisibilityConverter x:Key="MessageBoxButtonToNoVisibilityConverter"/>
@@ -1580,7 +1581,20 @@ Title="Tailgrab Player Panel"
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.ProfileEvaluationDateTime}" Binding="{Binding ProfileEvaluationDateTime, StringFormat={}{0:u}}" Width="200" IsReadOnly="True" />
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.EvaluationFirstLine}" Binding="{Binding EvaluationFirstLine}" Width="300" IsReadOnly="True" />
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.ModerationRecordCount}" Binding="{Binding ModerationRecordCount}" Width="150" IsReadOnly="True" />
+                                        <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.ModerationRecordCount}" Width="150" IsReadOnly="True" SortMemberPath="ModerationRecordCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ModerationRecordCount}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                        <TextBlock VerticalAlignment="Center" Visibility="{Binding ModerationRecordCount, Converter={StaticResource GreaterThanZeroToVisibilityConverter}}">
+                                                            <Hyperlink Click="ViewModerationReports_Click" DataContext="{Binding}">
+                                                                <Run Text="{DynamicResource UI.Tab.KnownUsers.Column.ViewReports}" />
+                                                            </Hyperlink>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownUsers.Column.ModeratedLastDateTime}" Binding="{Binding ModeratedLastDateTime, StringFormat={}{0:u}}" Width="200" IsReadOnly="True" />
 
                                     </DataGrid.Columns>

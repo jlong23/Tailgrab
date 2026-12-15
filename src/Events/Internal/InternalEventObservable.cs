@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace Tailgrab.Events.Internal
+﻿namespace Tailgrab.Events.Internal
 {
     public class InternalEventObservable : IObservable<IInternalEvent>
     {

@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using Tailgrab.Common;
 
 namespace Tailgrab.PlayerManagement.Views
 {

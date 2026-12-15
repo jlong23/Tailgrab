@@ -1,7 +1,6 @@
 ﻿using System.Text.RegularExpressions;
 using Tailgrab.Events.VRChat;
 using static Tailgrab.Clients.VRChat.VRChatClient;
-using VRChat.API.Model;
 
 namespace Tailgrab.LineHandler
 {

@@ -1,8 +1,5 @@
 using Microsoft.Win32;
 using NLog;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace Tailgrab.Common
 {

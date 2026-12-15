@@ -1,9 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
-using Tailgrab.Common;
-using Tailgrab.PlayerManagement;
-
 namespace Tailgrab.MCP.Tools
 {
     internal class SubscribeToSelectedPlayerChanges : McpToolBase

@@ -1,12 +1,8 @@
-﻿using Microsoft.EntityFrameworkCore.Metadata.Conventions;
-using NLog;
-using System;
-using System.Collections.Generic;
+﻿using NLog;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
 using Tailgrab.Common;
 
 namespace Tailgrab.Clients.Github

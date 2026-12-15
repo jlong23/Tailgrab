@@ -7,7 +7,6 @@ using Tailgrab.Events.VRChat;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using VRChat.API.Model;
-using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.Manager
 {

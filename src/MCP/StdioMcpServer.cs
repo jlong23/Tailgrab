@@ -1,10 +1,8 @@
 using NLog;
-using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tailgrab.Common;
-using Tailgrab.MCP.Tools;
 
 namespace Tailgrab.MCP;
 

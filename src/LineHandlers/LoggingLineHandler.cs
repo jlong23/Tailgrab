@@ -1,6 +1,3 @@
-using Tailgrab.Common;
-using VRChat.API.Model;
-
 namespace Tailgrab.LineHandler;
 
 public class LoggingLineHandler : AbstractLineHandler

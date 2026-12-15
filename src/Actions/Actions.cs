@@ -415,8 +415,8 @@ namespace Tailgrab.Actions
             // Play the sound file
             // (Implementation depends on the audio library you are using)
             logger.Info($"PlaySoundAction: Playing SoundFile: '{soundFile}'.");
-            SoundManager soundManager = serviceRegistry.GetSoundManager();
-            soundManager.PlaySound(soundFile);
+            SoundManager? soundManager = serviceRegistry.GetSoundManager();
+            soundManager?.PlaySound(soundFile);
         }
 
         public override string ToString()

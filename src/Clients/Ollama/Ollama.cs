@@ -10,7 +10,6 @@ using Tailgrab.Manager;
 using Tailgrab.Models;
 using Tailgrab.PlayerManagement;
 using Tailgrab.PlayerManagement.SetupWizard;
-using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
 
 namespace Tailgrab.Clients.Ollama
@@ -523,25 +522,27 @@ namespace Tailgrab.Clients.Ollama
         private void ProfileViewUpdate(Player player)
         {
             AIEvalutionEnum evaluationEnum = AIEvalutionEnumMapper.MapEvaluationToEnum(player.AIEval);
-            SoundManager soundManager = _ServiceRegistry.GetSoundManager();
+            SoundManager? soundManager = _ServiceRegistry.GetSoundManager();
 
             if (evaluationEnum > AIEvalutionEnum.OK)
             {
+                AlertTypeEnum alertType = AlertTypeEnum.Watch;
                 switch (evaluationEnum)
                 {
                     case AIEvalutionEnum.HARASSMENT_AND_BULLYING:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, "Hate");
-                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
+                        alertType = AlertTypeEnum.Nuisance;
                         break;
                     case AIEvalutionEnum.EXPLICIT_SEXUAL:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Nuisance, "Sexual");
-                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Nuisance);
+                        alertType = AlertTypeEnum.Nuisance;
                         break;
                     case AIEvalutionEnum.SELF_HARM:
                         player.AddAlertMessage(AlertClassEnum.Profile, AlertTypeEnum.Watch, "Self-Harm");
-                        soundManager.PlayAlertSound(CommonConst.Profile_Alert_Key, AlertTypeEnum.Watch);
+                        alertType = AlertTypeEnum.Watch;
                         break;
                 }
+                soundManager?.PlayAlertSound(CommonConst.Profile_Alert_Key, alertType);
 
                 PlayerManager.AddPlayerEventByUserId(player.UserId ?? string.Empty,
                 PlayerEvent.EventType.ProfileWatch, $"User user was flagged by the AI : {AIEvalutionEnumMapper.MapEnumToDescription(evaluationEnum)}");

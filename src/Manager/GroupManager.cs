@@ -193,8 +193,8 @@ namespace Tailgrab.Manager
                         "<b>Group Watch Alert</b>", 
                         $"<b>{player.DisplayName}</b> has group membership alerts:\r\n{groupNames}", 
                         groupAlert);
-                    SoundManager soundManager = serviceRegistry.GetSoundManager();
-                    soundManager.PlayAlertSound(CommonConst.Group_Alert_Key, maxAlertType);
+                    SoundManager? soundManager = serviceRegistry.GetSoundManager();
+                    soundManager?.PlayAlertSound(CommonConst.Group_Alert_Key, maxAlertType);
                     return true;
                 }
             }

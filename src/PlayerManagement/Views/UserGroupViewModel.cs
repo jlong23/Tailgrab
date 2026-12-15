@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Windows.Media;
 using Tailgrab.Common;
-using Tailgrab.Manager;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;

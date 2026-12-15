@@ -1,13 +1,8 @@
 ﻿using ConcurrentPriorityQueue.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Win32;
 using NLog;
-using OllamaSharp;
 using System.IO;
-using System.Linq.Expressions;
-using System.Numerics;
-using Tailgrab.Clients.Audio;
 using Tailgrab.Clients.OBS;
 using Tailgrab.Clients.Office;
 using Tailgrab.Clients.Ollama;
@@ -55,11 +50,8 @@ namespace Tailgrab
         McpSubscriptionManager? _subscriptionManager = null;
         VRChatOSCChatbox? oscChatbox = new VRChatOSCChatbox();
         OmniVoiceClient? omniVoiceClient = new OmniVoiceClient();
-        MultiDevicePlayer? multiDevicePlayer = new MultiDevicePlayer();
+        SoundManager? soundManager = null;
         
-        //SoundManager? soundManager = new SoundManager(this);
-
-
         private OBSClient? obsClient;
 
         VRChatEventObservable _VRChatEventObservable = new VRChatEventObservable();
@@ -139,6 +131,9 @@ namespace Tailgrab
 
                 _Logger.Info("Starting TTS Manager...");
                 ttsManager = new TTSManager(this);
+
+                _Logger.Info("Starting SoundManager...");
+                soundManager = new SoundManager(this);
 
                 _Logger.Info("Starting Group Manager...");
                 groupManager = new GroupManager(this);
@@ -350,13 +345,13 @@ namespace Tailgrab
             return omniVoiceClient;
         }
 
-        public MultiDevicePlayer? GetMultiDevicePlayer()
+        public SoundManager? GetSoundManager()
         {
-            if (multiDevicePlayer == null)
+            if (soundManager == null)
             {
-                throw new InvalidOperationException("MultiDevicePlayer has not been initialized. Call StartAllServices() first.");
+                throw new InvalidOperationException("SoundManager has not been initialized. Call StartAllServices() first.");
             }
-            return multiDevicePlayer;
+            return soundManager;
         }
 
         public OfficeClient GetOfficeClient()
@@ -380,11 +375,6 @@ namespace Tailgrab
         public VRCDBClient GetVRCDBClient()
         {
             return _VRCDBClient;
-        }
-
-        public SoundManager GetSoundManager()
-        {
-            return new SoundManager(this);
         }
         #endregion
 
@@ -488,14 +478,12 @@ namespace Tailgrab
             OmniVoiceClient synthesisClient = serviceRegistry.GetOmniVoiceClient();
             if( synthesisClient.EnableTTSService == false)
                 return;
-            
-            MultiDevicePlayer? player = serviceRegistry.GetMultiDevicePlayer();
-
+                        
             //synthesisClient.VoiceCloneProfile = voiceEvent.VoiceProfile ?? CommonConst.OMNIVOICE_DEFAULT_PROFILE;
             byte[]? audio = Task.Run(() => synthesisClient.GetAudioForTextAsync(voiceEvent.Text)).Result;
-            List<AudioChannelSettings> outputDevices = player?.GetSelectedDevices() ?? new List<AudioChannelSettings>();
+            List<AudioChannelSettings> outputDevices = serviceRegistry.GetSoundManager()?.GetSelectedDevices() ?? new List<AudioChannelSettings>();
 
-            player?.Play(audio, outputDevices);
+            serviceRegistry.GetSoundManager()?.Play(audio, outputDevices);
         }
 
         private static void ProcessOSCSendEvent(ServiceRegistry serviceRegistry, OSCSendEvent oscEvent)
@@ -553,7 +541,7 @@ namespace Tailgrab
         {
             if (omniVoiceClient != null && omniVoiceClient.EnableTTSService)
             {
-                string outputDevice = MultiDevicePlayer.GetDefaultOutputDevice();
+                string? outputDevice = GetSoundManager()?.GetDefaultOutputDevice();
                 PublishVoiceCloneSpeechEvent(text, null, outputDevice);
             }
             else
@@ -568,7 +556,7 @@ namespace Tailgrab
             {
                 Text = text,
                 VoiceProfile = voiceProfile,
-                OutputDevice = outputDevice
+                OutputDevice = GetSoundManager()?.GetDefaultOutputDevice() ?? string.Empty
             };
             PublishEvent(voiceEvent);
         }

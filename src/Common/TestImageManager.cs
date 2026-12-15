@@ -1,6 +1,5 @@
 ﻿using NLog;
 using System.IO;
-using Tailgrab.Common;
 
 namespace Tailgrab.Common
 {

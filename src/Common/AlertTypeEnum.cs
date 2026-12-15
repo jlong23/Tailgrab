@@ -1,7 +1,6 @@
 ﻿using System.Windows.Media;
 using Tailgrab.PlayerManagement;
 using WpfBrush = System.Windows.Media.Brush;
-using WpfBrushes = System.Windows.Media.Brushes;
 
 namespace Tailgrab.Common
 {

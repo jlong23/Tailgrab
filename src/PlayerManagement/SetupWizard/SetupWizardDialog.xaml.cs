@@ -1,12 +1,5 @@
 using NLog;
-using System;
-using System.Collections.Generic;
-using System.Drawing.Printing;
-using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using Tailgrab.Common;
-using Tailgrab.Configuration;
 using Tailgrab.PlayerManagement.SetupWizard.Steps;
 
 namespace Tailgrab.PlayerManagement.SetupWizard

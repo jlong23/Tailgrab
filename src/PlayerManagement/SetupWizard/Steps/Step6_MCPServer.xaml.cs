@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
 using Tailgrab.Common;
 
 namespace Tailgrab.PlayerManagement.SetupWizard.Steps

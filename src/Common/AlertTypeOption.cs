@@ -1,5 +1,3 @@
-using Tailgrab.Common;
-
 namespace Tailgrab.Common
 {
     public class AlertTypeOption(string displayName, AlertTypeEnum value)

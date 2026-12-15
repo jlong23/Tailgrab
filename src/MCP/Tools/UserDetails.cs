@@ -1,11 +1,6 @@
-﻿using Microsoft.EntityFrameworkCore;
-using NLog;
-using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using NLog;
 using Tailgrab.Common;
 using Tailgrab.Models;
-using Tailgrab.PlayerManagement;
 using VRChat.API.Model;
 using static Tailgrab.Clients.VRChat.VRChatClient;
 
