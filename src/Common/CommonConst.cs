@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 
 namespace Tailgrab.Common
 {
@@ -68,6 +68,9 @@ namespace Tailgrab.Common
         // Avatar Gist related registry keys
         public const string Registry_Avatar_Checksum = "GIST_AVATAR_LIST_CHECKSUM";
         public const string Registry_Avatar_Gist = "GIST_AVATAR_LIST_URL";
+        public const string Registry_Avatar_Feed_Removal_Mode = "GIST_AVATAR_FEED_REMOVAL_MODE";
+        public const string Registry_Avatar_Feed_Validation_Mode = "GIST_AVATAR_FEED_VALIDATION_MODE";
+        public const string Registry_Avatar_Feed_Validation_Window_Days = "GIST_AVATAR_FEED_VALIDATION_WINDOW_DAYS";
         public static string Registry_Github_Use_Automation = "GITHUB_USE_AUTOMATION";
         public const string Registry_Github_Gist_PAT = "GITHUB_GIST_PAT";
         public const string Registry_Github_Gist_ID = "GITHUB_GIST_ID";

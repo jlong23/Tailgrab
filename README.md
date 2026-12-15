@@ -169,11 +169,17 @@ SELECT
 		WHEN alertType = 2 THEN 'Nuisance' 
 		WHEN alertType = 3 THEN 'Crasher' 
 		ELSE 'NONE' 
-	END || '"' AS GISTLine 
+	END || '","Upsert","Gist",""' AS GISTLine 
 	FROM AvatarInfo 
 	WHERE alertType > 0 
 	ORDER BY AvatarName
 ```
+
+Avatar watch CSV now supports both formats:
+- v1: `AvatarId,AvatarName,AlertType`
+- v2: `AvatarId,AvatarName,AlertType,Operation,Source,Notes`
+
+For removals in v2 use `Operation=Remove`.
 
 My Avatars GIST Export URL:
 ```

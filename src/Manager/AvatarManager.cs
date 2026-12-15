@@ -1,4 +1,4 @@
-﻿using ConcurrentPriorityQueue.Core;
+using ConcurrentPriorityQueue.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 using NLog;
@@ -37,6 +37,11 @@ namespace Tailgrab.Manager
         private static ConcurrentPriorityQueue<IHavePriority<int>, int> _AvatarCheckQueue = new();
         private static Dictionary<String, DateTime> _AmplitudeCachedAvatars = [];
         private static Dictionary<string, Avatar> _AvatarUnpackCache = new();
+        private readonly object _avatarGistSync = new();
+        private volatile bool _isAvatarGistProcessing = false;
+        private AvatarGistProgress _avatarGistProgress = new AvatarGistProgress(AvatarGistPhase.Idle, 0, 0, "Idle");
+        private AvatarGistImportResult? _lastAvatarGistImportResult;
+        private bool _hasUnreadAvatarGistResult;
 
         /// <summary>
         /// The path to the VRChat AppData directory.
@@ -415,7 +420,7 @@ namespace Tailgrab.Manager
                     return;
                 }
             }
-            _AmplitudeCachedAvatars.Add(avatarId, DateTime.UtcNow);
+            _AmplitudeCachedAvatars[avatarId] = DateTime.UtcNow;
 
             var queuedItem = new QueuedAvatarProcess(5, avatarId);
 
@@ -634,6 +639,8 @@ namespace Tailgrab.Manager
                     else if (avatarInfo.AlertType == AlertTypeEnum.None)
                     {
                         avatarInfo.AlertType = AlertTypeEnum.Nuisance;
+                        avatarInfo.WatchEnabled = true;
+                        avatarInfo.WatchSource = AvatarWatchSourceEnum.Moderation;
                         avatarInfo.UpdatedAt = DateTime.UtcNow;
                         dbContext.AvatarInfos.Update(avatarInfo);
                         dbContext.SaveChanges();
@@ -684,6 +691,8 @@ namespace Tailgrab.Manager
                     {
 
                         avatarInfo.AlertType = watch.AlertType;
+                        avatarInfo.WatchEnabled = watch.AlertType > AlertTypeEnum.None;
+                        avatarInfo.WatchSource = AvatarWatchSourceEnum.Gist;
                         avatarInfo.UpdatedAt = DateTime.UtcNow;
                         dbContext.AvatarInfos.Update(avatarInfo);
                         dbContext.SaveChanges();
@@ -725,7 +734,9 @@ namespace Tailgrab.Manager
                 AvatarName = $"Unknown Avatar {AvatarId}",
                 ImageUrl = "",
                 CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
+                UpdatedAt = DateTime.UtcNow,
+                WatchEnabled = false,
+                WatchSource = AvatarWatchSourceEnum.Unknown
             };
 
             try
@@ -768,6 +779,8 @@ namespace Tailgrab.Manager
                             var avatarInfo = new AvatarInfo
                             {
                                 AvatarId = result.Value.Id,
+                                WatchEnabled = false,
+                                WatchSource = AvatarWatchSourceEnum.Unknown
                             };
                             UpdateAvatarInfoProperties(result.Value, avatarInfo);
 
@@ -911,83 +924,162 @@ namespace Tailgrab.Manager
         #endregion
 
         #region Avatar GIST processing
-        /// <summary>
-        /// Downloads a GIST content file, verifies its checksum against registry, 
-        /// and processes AvatarIds if the file is new or changed.
-        /// </summary>
-        /// <param name="gistUrl">The URL of the GIST raw content to download</param>
-        /// <returns>True if processing was successful, false otherwise</returns>
-        public async Task<bool> ProcessAvatarGistList()
+        public Task<bool> ProcessAvatarGistList()
+        {
+            lock (_avatarGistSync)
+            {
+                if (_isAvatarGistProcessing)
+                {
+                    _Logger.Info("Avatar GIST processing is already running.");
+                    return Task.FromResult(false);
+                }
+
+                _isAvatarGistProcessing = true;
+                _avatarGistProgress = new AvatarGistProgress(AvatarGistPhase.Starting, 0, 0, "Starting");
+            }
+
+            _ = Task.Run(ProcessAvatarGistListInternalAsync);
+            return Task.FromResult(true);
+        }
+
+        public string GetQueueSize()
+        {
+            lock (_avatarGistSync)
+            {
+                if (_avatarGistProgress.Phase == AvatarGistPhase.Idle)
+                {
+                    return string.Empty;
+                }
+
+                string gistProcessing = Utility.I18NString("UI.StatusBar.AvatarGISTProcessing");
+                string gistProcessingOf = Utility.I18NString("UI.StatusBar.GroupGISTProcessingOf");
+                int percentComplete = _avatarGistProgress.TotalCount <= 0
+                    ? 0
+                    : Math.Clamp((int)((double)_avatarGistProgress.ProcessedCount / _avatarGistProgress.TotalCount * 100), 0, 100);
+                string phaseText = _avatarGistProgress.Phase switch
+                {
+                    AvatarGistPhase.Downloading => "Downloading",
+                    AvatarGistPhase.Parsing => "Parsing",
+                    AvatarGistPhase.Applying => "Applying",
+                    AvatarGistPhase.Validating => "Validating",
+                    AvatarGistPhase.Completed => "Completed",
+                    AvatarGistPhase.Failed => "Failed",
+                    AvatarGistPhase.Skipped => "Skipped",
+                    _ => "Starting"
+                };
+                return $"{gistProcessing} {phaseText} {gistProcessingOf} {_avatarGistProgress.ProcessedCount}/{_avatarGistProgress.TotalCount} ({percentComplete}%)";
+            }
+        }
+
+        public bool HasUnreadGistResult()
+        {
+            lock (_avatarGistSync)
+            {
+                return _hasUnreadAvatarGistResult && _lastAvatarGistImportResult != null;
+            }
+        }
+
+        public AvatarGistImportResult? GetLastAvatarGistImportResult(bool markAsRead)
+        {
+            lock (_avatarGistSync)
+            {
+                if (markAsRead)
+                {
+                    _hasUnreadAvatarGistResult = false;
+                }
+
+                return _lastAvatarGistImportResult;
+            }
+        }
+
+        private async Task ProcessAvatarGistListInternalAsync()
         {
             string? gistUrl = null;
             string? gistId = ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID);
-
-            if ( ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) == true && !string.IsNullOrEmpty(gistId))
-            {
-                gistUrl = await GithubClient.GetGistFileUrl(gistId, "Avatars.csv");
-                _Logger.Info($"Using GIST URL from GitHub Automation: {gistUrl}");
-            } 
-            else
-            {
-                gistUrl = GetStoredUri();
-                _Logger.Info($"Using GIST URL from stored URI: {gistUrl}");
-            }
-
-            if (string.IsNullOrWhiteSpace(gistUrl))
-            {
-                _Logger.Error("Avatar GIST URL was empty, no update.");
-                return false;
-            }
-
+            var result = new AvatarGistImportResult();
             try
             {
-                _Logger.Info($"Downloading GIST content from: {gistUrl}");
-
-                // Download the GIST content
-                string gistContent = await DownloadGistContentAsync(gistUrl);
-
-                if (string.IsNullOrEmpty(gistContent))
+                if (ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) && !string.IsNullOrEmpty(gistId))
                 {
-                    _Logger.Warn("Downloaded GIST content is empty.");
-                    return false;
+                    gistUrl = await GithubClient.GetGistFileUrl(gistId, "Avatars.csv");
+                    _Logger.Info($"Using GIST URL from GitHub Automation: {gistUrl}");
+                }
+                else
+                {
+                    gistUrl = GetStoredUri();
+                    _Logger.Info($"Using GIST URL from stored URI: {gistUrl}");
                 }
 
-                // Calculate MD5 checksum of the downloaded content
+                if (string.IsNullOrWhiteSpace(gistUrl))
+                {
+                    throw new InvalidOperationException("Avatar GIST URL was empty, no update.");
+                }
+
+                UpdateGistProgress(AvatarGistPhase.Downloading, 0, 1, "Downloading");
+                _Logger.Info($"Downloading GIST content from: {gistUrl}");
+                string gistContent = await DownloadGistContentAsync(gistUrl);
+                if (string.IsNullOrWhiteSpace(gistContent))
+                {
+                    throw new InvalidOperationException("Downloaded GIST content is empty.");
+                }
+
                 string currentChecksum = CalculateMD5Checksum(gistContent);
+                result.Checksum = currentChecksum;
                 _Logger.Debug($"Calculated checksum: {currentChecksum}");
 
-                // Get the stored checksum from registry
                 string? storedChecksum = GetStoredChecksum();
-
-                // Compare checksums
                 if (storedChecksum != null && storedChecksum.Equals(currentChecksum, StringComparison.OrdinalIgnoreCase))
                 {
                     _Logger.Info("GIST content has not changed (checksum match). Skipping processing.");
-                    return true;
+                    result.SkippedByChecksum = true;
+                    result.CompletedAtUtc = DateTime.UtcNow;
+                    lock (_avatarGistSync)
+                    {
+                        _lastAvatarGistImportResult = result;
+                        _hasUnreadAvatarGistResult = true;
+                    }
+                    UpdateGistProgress(AvatarGistPhase.Skipped, 1, 1, "Checksum matched");
+                    return;
                 }
 
-                _Logger.Info("GIST content is new or has changed. Processing avatar IDs...");
+                UpdateGistProgress(AvatarGistPhase.Parsing, 0, 1, "Parsing");
+                List<AvatarImportItem> parsedItems = await ParseAvatarImportItemsAsync(gistContent, result);
+                result.TotalLines = result.ValidLines + result.InvalidLines + result.SkippedLines;
+                _Logger.Info($"Total valid AvatarImportItems parsed: {parsedItems.Count}");
 
-                // Process the file line by line
-                int processedCount = await ProcessAvatarIdsAsync(gistContent);
+                UpdateGistProgress(AvatarGistPhase.Applying, 0, parsedItems.Count == 0 ? 1 : parsedItems.Count, "Applying");
+                await ApplyAvatarImportItemsAsync(parsedItems, result);
 
-                _Logger.Info($"Processed {processedCount} avatar IDs from GIST.");
-
-                // Save the new checksum to registry
                 SaveChecksum(currentChecksum);
                 _Logger.Info("Checksum saved to registry.");
 
-                return true;
+                UpdateGistProgress(AvatarGistPhase.Validating, 0, result.ValidationQueuedCount == 0 ? 1 : result.ValidationQueuedCount, "Validating");
+                QueueSecondaryValidation(result);
+                UpdateGistProgress(AvatarGistPhase.Completed, 1, 1, "Completed");
             }
             catch (HttpRequestException ex)
             {
                 _Logger.Error(ex, $"Failed to download GIST content from {gistUrl}");
-                return false;
+                result.ErrorMessage = ex.Message;
+                UpdateGistProgress(AvatarGistPhase.Failed, 1, 1, "Failed");
             }
             catch (Exception ex)
             {
-                _Logger.Error(ex, "An error occurred while processing GIST BOS list.");
-                return false;
+                _Logger.Error(ex, "An error occurred while processing Avatar GIST list.");
+                result.ErrorMessage = ex.Message;
+                UpdateGistProgress(AvatarGistPhase.Failed, 1, 1, "Failed");
+            }
+            finally
+            {
+                result.CompletedAtUtc = DateTime.UtcNow;
+                result.RemovalMode = GetAvatarFeedRemovalMode().ToString();
+                result.ValidationMode = GetAvatarFeedValidationMode().ToString();
+                lock (_avatarGistSync)
+                {
+                    _lastAvatarGistImportResult = result;
+                    _hasUnreadAvatarGistResult = true;
+                    _isAvatarGistProcessing = false;
+                }
             }
         }
 
@@ -1087,10 +1179,18 @@ namespace Tailgrab.Manager
             }
         }
 
-        private async Task<int> ProcessAvatarIdsAsync(string gistContent)
+        private void UpdateGistProgress(AvatarGistPhase phase, int processedCount, int totalCount, string message)
         {
-            int processedCount = 0;
+            lock (_avatarGistSync)
+            {
+                _avatarGistProgress = new AvatarGistProgress(phase, processedCount, totalCount, message);
+            }
+        }
 
+        private async Task<List<AvatarImportItem>> ParseAvatarImportItemsAsync(string gistContent, AvatarGistImportResult result)
+        {
+            List<AvatarImportItem> importItems = new();
+            int totalLines = gistContent.Split('\n').Length;
             using (System.IO.StringReader reader = new System.IO.StringReader(gistContent))
             {
                 string? line;
@@ -1099,33 +1199,42 @@ namespace Tailgrab.Manager
                 while ((line = await reader.ReadLineAsync()) != null)
                 {
                     lineNumber++;
+                    result.TotalLines = lineNumber;
 
                     if (string.IsNullOrWhiteSpace(line))
                     {
+                        result.SkippedLines++;
+                        continue;
+                    }
+
+                    if (lineNumber == 1 && (line.Contains("AvatarId", StringComparison.OrdinalIgnoreCase) || line.StartsWith("Id,", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        result.SkippedLines++;
                         continue;
                     }
 
                     AvatarImportItem? importItem = ProcessAvatarLineItem(line, lineNumber);
                     if (importItem != null)
                     {
-                        QueuedAvatarWatch watchItem = new QueuedAvatarWatch(1, importItem.AvatarId, importItem.AlertType, lineNumber);
-                        EnqueueWatchAvatarForCheck(watchItem);
-                        processedCount++;
+                        importItems.Add(importItem);
+                        result.ValidLines++;
                     }
+                    else
+                    {
+                        result.InvalidLines++;
+                    }
+
+                    UpdateGistProgress(AvatarGistPhase.Parsing, lineNumber, Math.Max(totalLines, 1), "Parsing");
                 }
-
-                _Logger.Info($"Total valid AvatarImportItems parsed: {processedCount}");
-
             }
 
-            return processedCount;
+            return importItems;
         }
 
         private AvatarImportItem? ProcessAvatarLineItem(string line, int lineNumber)
         {
-            // Split by whitespace or comma to get the first column
             string pattern = @",(?=(?:[^""]*""[^""]*"")*[^""]*$)";
-            string[] columns = Regex.Split(line, pattern); //.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] columns = Regex.Split(line, pattern);
 
             if (columns.Length < 3)
             {
@@ -1137,6 +1246,14 @@ namespace Tailgrab.Manager
             string avatarId = columns[0].Trim().Trim('"');
             string avatarName = columns[1].Trim().Trim('"');
             string avatarAlert = columns[2].Trim().Trim('"');
+            string operationRaw = columns.Length > 3 ? columns[3].Trim().Trim('"') : "Upsert";
+            string sourceRaw = columns.Length > 4 ? columns[4].Trim().Trim('"') : "Gist";
+            string notes = columns.Length > 5 ? columns[5].Trim().Trim('"') : string.Empty;
+
+            if (lineNumber == 1 && (avatarId.Equals("AvatarId", StringComparison.OrdinalIgnoreCase) || avatarId.Equals("Id", StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
 
             if (string.IsNullOrWhiteSpace(avatarId))
             {
@@ -1145,14 +1262,205 @@ namespace Tailgrab.Manager
                 return null;
             }
 
-            // Convert the alert type string to the AlertTypeEnum, defaulting to None if parsing fails
             AlertTypeEnum alertType = AlertTypeEnum.None;
             if (!Enum.TryParse<AlertTypeEnum>(avatarAlert, out alertType))
             {
                 _Logger.Warn($"Line {lineNumber}: Invalid AlertType '{avatarAlert}' for Avatar ID '{avatarId}', defaulting to None.");
             }
 
-            return new AvatarImportItem(lineNumber, avatarId, avatarName, alertType);
+            AvatarFeedOperation operation = AvatarFeedOperation.Upsert;
+            if (!string.IsNullOrWhiteSpace(operationRaw) && operationRaw.Equals("Remove", StringComparison.OrdinalIgnoreCase))
+            {
+                operation = AvatarFeedOperation.Remove;
+            }
+
+            AvatarWatchSourceEnum source = AvatarWatchSourceEnumMapper.MapStringToEnum(sourceRaw);
+            if (source == AvatarWatchSourceEnum.Unknown)
+            {
+                source = AvatarWatchSourceEnum.Gist;
+            }
+
+            return new AvatarImportItem(lineNumber, avatarId, avatarName, alertType, operation, source, notes);
+        }
+
+        private async Task ApplyAvatarImportItemsAsync(List<AvatarImportItem> importItems, AvatarGistImportResult result)
+        {
+            if (_serviceRegistry == null)
+            {
+                _Logger.Warn("ServiceRegistry is not initialized.");
+                return;
+            }
+
+            var dbContext = _serviceRegistry.GetDBContext();
+            DateTime nowUtc = DateTime.UtcNow;
+            List<string> importAvatarIds = importItems.Select(i => i.AvatarId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Dictionary<string, AvatarInfo> existingById = dbContext.AvatarInfos
+                .Where(a => importAvatarIds.Contains(a.AvatarId))
+                .ToDictionary(a => a.AvatarId, StringComparer.OrdinalIgnoreCase);
+
+            HashSet<string> changedAvatarIds = new(StringComparer.OrdinalIgnoreCase);
+            int currentProgress = 0;
+            foreach (AvatarImportItem item in importItems)
+            {
+                currentProgress++;
+                if (!existingById.TryGetValue(item.AvatarId, out AvatarInfo? avatarInfo))
+                {
+                    avatarInfo = new AvatarInfo
+                    {
+                        AvatarId = item.AvatarId,
+                        AvatarName = item.AvatarName,
+                        UserId = string.Empty,
+                        UserName = string.Empty,
+                        ImageUrl = string.Empty,
+                        CreatedAt = nowUtc,
+                        UpdatedAt = nowUtc,
+                        AlertType = AlertTypeEnum.None,
+                        WatchEnabled = false,
+                        WatchSource = item.Source,
+                        WatchNotes = item.Notes
+                    };
+                    dbContext.AvatarInfos.Add(avatarInfo);
+                    existingById[item.AvatarId] = avatarInfo;
+                    result.AddedCount++;
+                }
+
+                if (item.Operation == AvatarFeedOperation.Remove)
+                {
+                    avatarInfo.WatchEnabled = false;
+                    avatarInfo.AlertType = AlertTypeEnum.None;
+                    avatarInfo.WatchRemovedAt = nowUtc;
+                    avatarInfo.WatchRemovedBy = "GistRemove";
+                    avatarInfo.WatchLastSeenInFeedAt = nowUtc;
+                    avatarInfo.WatchSource = item.Source;
+                    if (!string.IsNullOrWhiteSpace(item.Notes))
+                    {
+                        avatarInfo.WatchNotes = item.Notes;
+                    }
+                    avatarInfo.UpdatedAt = nowUtc;
+                    result.RemoveCount++;
+                    changedAvatarIds.Add(item.AvatarId);
+                }
+                else
+                {
+                    bool hadChanges =
+                        !string.Equals(avatarInfo.AvatarName, item.AvatarName, StringComparison.Ordinal) ||
+                        avatarInfo.AlertType != item.AlertType ||
+                        !avatarInfo.WatchEnabled ||
+                        avatarInfo.WatchSource != item.Source ||
+                        (!string.IsNullOrWhiteSpace(item.Notes) && !string.Equals(avatarInfo.WatchNotes, item.Notes, StringComparison.Ordinal));
+
+                    avatarInfo.AvatarName = item.AvatarName;
+                    avatarInfo.AlertType = item.AlertType;
+                    avatarInfo.WatchEnabled = item.AlertType > AlertTypeEnum.None;
+                    avatarInfo.WatchSource = item.Source;
+                    avatarInfo.WatchLastSeenInFeedAt = nowUtc;
+                    avatarInfo.WatchRemovedAt = null;
+                    avatarInfo.WatchRemovedBy = null;
+                    if (!string.IsNullOrWhiteSpace(item.Notes))
+                    {
+                        avatarInfo.WatchNotes = item.Notes;
+                    }
+                    avatarInfo.UpdatedAt = nowUtc;
+
+                    if (hadChanges)
+                    {
+                        result.UpdatedCount++;
+                        changedAvatarIds.Add(item.AvatarId);
+                    }
+                    else
+                    {
+                        result.UnchangedCount++;
+                    }
+                }
+
+                UpdateGistProgress(AvatarGistPhase.Applying, currentProgress, importItems.Count, "Applying");
+            }
+
+            if (GetAvatarFeedRemovalMode() == AvatarFeedRemovalMode.AuthoritativeByAbsence)
+            {
+                List<AvatarInfo> removable = dbContext.AvatarInfos
+                    .Where(a => a.WatchEnabled && a.WatchSource == AvatarWatchSourceEnum.Gist && !importAvatarIds.Contains(a.AvatarId))
+                    .ToList();
+                foreach (AvatarInfo avatarInfo in removable)
+                {
+                    avatarInfo.WatchEnabled = false;
+                    avatarInfo.AlertType = AlertTypeEnum.None;
+                    avatarInfo.WatchRemovedAt = nowUtc;
+                    avatarInfo.WatchRemovedBy = "GistMissing";
+                    avatarInfo.UpdatedAt = nowUtc;
+                    result.RemoveCount++;
+                    changedAvatarIds.Add(avatarInfo.AvatarId);
+                }
+            }
+
+            await dbContext.SaveChangesAsync();
+
+            result.ClassCounts = dbContext.AvatarInfos
+                .GroupBy(a => a.AlertType)
+                .ToDictionary(g => g.Key, g => g.Count());
+            result.ValidationCandidateIds = changedAvatarIds.ToList();
+            result.ValidationQueuedCount = result.ValidationCandidateIds.Count;
+        }
+
+        private void QueueSecondaryValidation(AvatarGistImportResult result)
+        {
+            if (_serviceRegistry == null || result.ValidationCandidateIds.Count == 0)
+            {
+                return;
+            }
+
+            AvatarFeedValidationMode validationMode = GetAvatarFeedValidationMode();
+            int validationWindowDays = GetAvatarValidationWindowDays();
+            DateTime cutoff = DateTime.UtcNow.AddDays(-validationWindowDays);
+
+            List<string> idsToQueue = validationMode switch
+            {
+                AvatarFeedValidationMode.All => _serviceRegistry.GetDBContext().AvatarInfos.Select(a => a.AvatarId).ToList(),
+                AvatarFeedValidationMode.AllManaged => _serviceRegistry.GetDBContext().AvatarInfos.Where(a => a.WatchEnabled).Select(a => a.AvatarId).ToList(),
+                _ => _serviceRegistry.GetDBContext().AvatarInfos.Where(a => a.UpdatedAt != null && a.UpdatedAt >= cutoff).Select(a => a.AvatarId).ToList()
+            };
+
+            HashSet<string> uniqueIds = new(idsToQueue, StringComparer.OrdinalIgnoreCase);
+            int queued = 0;
+            foreach (string avatarId in uniqueIds)
+            {
+                EnqueueAvatarForCheck(avatarId);
+                queued++;
+            }
+
+            result.ValidationQueuedCount = queued;
+            UpdateGistProgress(AvatarGistPhase.Validating, queued, Math.Max(queued, 1), "Validating");
+        }
+
+        private AvatarFeedRemovalMode GetAvatarFeedRemovalMode()
+        {
+            string? value = ConfigStore.GetStoredKeyString(CommonConst.Registry_Avatar_Feed_Removal_Mode);
+            if (Enum.TryParse(value, true, out AvatarFeedRemovalMode mode))
+            {
+                return mode;
+            }
+            return AvatarFeedRemovalMode.ExplicitOnly;
+        }
+
+        private AvatarFeedValidationMode GetAvatarFeedValidationMode()
+        {
+            string? value = ConfigStore.GetStoredKeyString(CommonConst.Registry_Avatar_Feed_Validation_Mode);
+            if (Enum.TryParse(value, true, out AvatarFeedValidationMode mode))
+            {
+                return mode;
+            }
+            return AvatarFeedValidationMode.RecentChanged;
+        }
+
+        private int GetAvatarValidationWindowDays()
+        {
+            string? value = ConfigStore.GetStoredKeyString(CommonConst.Registry_Avatar_Feed_Validation_Window_Days);
+            if (int.TryParse(value, out int days) && days > 0 && days <= 365)
+            {
+                return days;
+            }
+
+            return 7;
         }
 
 
@@ -1174,7 +1482,7 @@ namespace Tailgrab.Manager
                 }
 
                 var avatarInfos = context.AvatarInfos
-                    .Where(a => a.AlertType > AlertTypeEnum.None)
+                    .Where(a => a.WatchEnabled && a.AlertType > AlertTypeEnum.None)
                     .OrderBy(a => a.AvatarName)
                     .ToList();
 
@@ -1188,7 +1496,8 @@ namespace Tailgrab.Manager
                 foreach (var avatar in avatarInfos)
                 {
                     string alertTypeString = AlertTypeEnumMapper.MapEnumToString(avatar.AlertType);
-                    sb.AppendLine($"{Utility.EscapeCsvField(avatar.AvatarId)},{Utility.EscapeCsvField(avatar.AvatarName)},{Utility.EscapeCsvField(alertTypeString)}");
+                    string watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(avatar.WatchSource);
+                    sb.AppendLine($"{Utility.EscapeCsvField(avatar.AvatarId)},{Utility.EscapeCsvField(avatar.AvatarName)},{Utility.EscapeCsvField(alertTypeString)},Upsert,{Utility.EscapeCsvField(watchSource)},{Utility.EscapeCsvField(avatar.WatchNotes ?? string.Empty)}");
                 }
 
                 return sb.ToString();
@@ -1432,6 +1741,8 @@ namespace Tailgrab.Manager
                 {
                     // Update existing record
                     existingAvatarInfo.AlertType = vm.AlertType;
+                    existingAvatarInfo.WatchEnabled = vm.AlertType > AlertTypeEnum.None;
+                    existingAvatarInfo.WatchSource = AvatarWatchSourceEnum.Manager;
                     existingAvatarInfo.UpdatedAt = DateTime.UtcNow;
 
                     dbContext.AvatarInfos.Update(existingAvatarInfo);
@@ -1447,6 +1758,8 @@ namespace Tailgrab.Manager
                         AvatarId = vm.AvatarId,
                         AvatarName = vm.Name,
                         AlertType = vm.AlertType,
+                        WatchEnabled = vm.AlertType > AlertTypeEnum.None,
+                        WatchSource = AvatarWatchSourceEnum.Manager,
                         UserId = vm.OwnerId,
                         UserName = vm.OwnerName,
                         CreatedAt = DateTime.UtcNow,
@@ -1721,17 +2034,88 @@ namespace Tailgrab.Manager
         public string AvatarId { get; set; }
         public string AvatarName { get; set; }
         public AlertTypeEnum AlertType { get; set; }
-        public AvatarImportItem(int lineNumber, string avatarId, string avatarName, AlertTypeEnum alertType)
+        public AvatarFeedOperation Operation { get; set; }
+        public AvatarWatchSourceEnum Source { get; set; }
+        public string Notes { get; set; }
+
+        public AvatarImportItem(int lineNumber, string avatarId, string avatarName, AlertTypeEnum alertType, AvatarFeedOperation operation, AvatarWatchSourceEnum source, string notes)
         {
             LineNumber = lineNumber;
             AvatarId = avatarId;
             AvatarName = avatarName;
             AlertType = alertType;
+            Operation = operation;
+            Source = source;
+            Notes = notes;
         }
 
         public override string ToString()
         {
-            return $"Line {LineNumber}: AvatarId={AvatarId}, AvatarName={AvatarName}, AlertType={AlertType}";
+            return $"Line {LineNumber}: AvatarId={AvatarId}, AvatarName={AvatarName}, AlertType={AlertType}, Operation={Operation}, Source={Source}";
+        }
+    }
+
+    public enum AvatarFeedOperation
+    {
+        Upsert = 0,
+        Remove = 1
+    }
+
+    public enum AvatarFeedRemovalMode
+    {
+        ExplicitOnly = 0,
+        AuthoritativeByAbsence = 1
+    }
+
+    public enum AvatarFeedValidationMode
+    {
+        RecentChanged = 0,
+        AllManaged = 1,
+        All = 2
+    }
+
+    public enum AvatarGistPhase
+    {
+        Idle = 0,
+        Starting = 1,
+        Downloading = 2,
+        Parsing = 3,
+        Applying = 4,
+        Validating = 5,
+        Completed = 6,
+        Failed = 7,
+        Skipped = 8
+    }
+
+    public record AvatarGistProgress(AvatarGistPhase Phase, int ProcessedCount, int TotalCount, string Message);
+
+    public class AvatarGistImportResult
+    {
+        public string Checksum { get; set; } = string.Empty;
+        public bool SkippedByChecksum { get; set; }
+        public int TotalLines { get; set; }
+        public int ValidLines { get; set; }
+        public int InvalidLines { get; set; }
+        public int SkippedLines { get; set; }
+        public int AddedCount { get; set; }
+        public int UpdatedCount { get; set; }
+        public int RemoveCount { get; set; }
+        public int UnchangedCount { get; set; }
+        public int ValidationQueuedCount { get; set; }
+        public List<string> ValidationCandidateIds { get; set; } = [];
+        public Dictionary<AlertTypeEnum, int> ClassCounts { get; set; } = [];
+        public string RemovalMode { get; set; } = string.Empty;
+        public string ValidationMode { get; set; } = string.Empty;
+        public string? ErrorMessage { get; set; }
+        public DateTime CompletedAtUtc { get; set; }
+
+        public string ToSummaryText()
+        {
+            string classSummary = ClassCounts.Count == 0
+                ? "No class summary"
+                : string.Join(", ", ClassCounts.OrderBy(k => k.Key).Select(k => $"{k.Key}:{k.Value}"));
+            string errorText = string.IsNullOrWhiteSpace(ErrorMessage) ? "None" : ErrorMessage;
+            return $"Avatar feed processed at {CompletedAtUtc:u}\nChecksum: {Checksum}\nSkippedByChecksum: {SkippedByChecksum}\nLines: Total={TotalLines}, Valid={ValidLines}, Invalid={InvalidLines}, Skipped={SkippedLines}\nChanges: Added={AddedCount}, Updated={UpdatedCount}, Removed={RemoveCount}, Unchanged={UnchangedCount}\nClassCounts: {classSummary}\nValidation: Mode={ValidationMode}, Queued={ValidationQueuedCount}\nRemovalMode: {RemovalMode}\nError: {errorText}";
         }
     }
 

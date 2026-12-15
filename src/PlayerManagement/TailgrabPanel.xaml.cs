@@ -120,6 +120,48 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
+        private string _avatarGistStatus = string.Empty;
+        public string AvatarGistStatus
+        {
+            get => _avatarGistStatus;
+            set
+            {
+                if (_avatarGistStatus != value)
+                {
+                    _avatarGistStatus = value;
+                    OnPropertyChanged(nameof(AvatarGistStatus));
+                }
+            }
+        }
+
+        private bool _avatarGistResultAvailable;
+        public bool AvatarGistResultAvailable
+        {
+            get => _avatarGistResultAvailable;
+            set
+            {
+                if (_avatarGistResultAvailable != value)
+                {
+                    _avatarGistResultAvailable = value;
+                    OnPropertyChanged(nameof(AvatarGistResultAvailable));
+                }
+            }
+        }
+
+        private string _avatarGistResultButtonText = string.Empty;
+        public string AvatarGistResultButtonText
+        {
+            get => _avatarGistResultButtonText;
+            set
+            {
+                if (_avatarGistResultButtonText != value)
+                {
+                    _avatarGistResultButtonText = value;
+                    OnPropertyChanged(nameof(AvatarGistResultButtonText));
+                }
+            }
+        }        
+
         private int _avatarQueueLength;
         public int AvatarQueueLength
         {
@@ -1406,6 +1448,7 @@ namespace Tailgrab.PlayerManagement
             _serviceRegistry = serviceRegistry;
             InitializeComponent();
             DataContext = this;
+            AvatarGistResultButtonText = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.ViewResults");
 
             // Subscribe to output device changes from SoundManager
             var soundManager = _serviceRegistry.GetSoundManager();
@@ -2028,14 +2071,7 @@ namespace Tailgrab.PlayerManagement
                 avatarGistCheckButton.IsEnabled = false;
                 avatarGistCheckButton.Content = buttonContent;
 
-                await Task.Run(() => _serviceRegistry.ProcessAvatarGist());
-
-                ShowOverlayMessageOkCancelI18N(
-                    "MessageBox.CheckAvatarGist.Title",
-                    "MessageBox.CheckAvatarGist.Content",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information,
-                    null);                
+                await _serviceRegistry.ProcessAvatarGist();
             }
             catch (Exception ex)
             {
@@ -2053,6 +2089,43 @@ namespace Tailgrab.PlayerManagement
                 string buttonContent = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.CheckNow");
                 avatarGistCheckButton.Content = buttonContent;
                 avatarGistCheckButton.IsEnabled = true;
+            }
+        }
+
+        private void ViewAvatarGistResults_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var result = _serviceRegistry.GetAvatarManager().GetLastAvatarGistImportResult(markAsRead: true);
+                if (result == null)
+                {
+                    ShowOverlayMessageOkCancel(
+                        Utility.I18NString("MessageBox.CheckAvatarGist.Title"),
+                        Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.ViewResults.Empty"),
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
+                ShowOverlayMessageOkCancel(
+                    Utility.I18NString("MessageBox.CheckAvatarGist.Title"),
+                    result.ToSummaryText(),
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+
+                AvatarGistResultAvailable = false;
+                AvatarGistResultButtonText = Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.ViewResults");
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Failed to display Avatar GIST results");
+                ShowOverlayMessageOkCancelI18N(
+                    "MessageBox.CheckAvatarGist_Error.Title",
+                    "MessageBox.CheckAvatarGist_Error.Content",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error,
+                    null,
+                    ex.Message);
             }
         }
 
@@ -2487,10 +2560,16 @@ namespace Tailgrab.PlayerManagement
             try
             {
                 var ollamaClient = _serviceRegistry.GetOllamaAPIClient();
+                var avatarManager = _serviceRegistry.GetAvatarManager();
 
                 AvatarQueueLength = AvatarManager.GetQueueCount();
                 OllamaQueueLength = ollamaClient?.GetQueueSize() ?? 0;
+                AvatarGistStatus = avatarManager.GetQueueSize();
                 GroupGistStatus = _serviceRegistry.GetGroupManager().GetQueueSize();
+                AvatarGistResultAvailable = avatarManager.HasUnreadGistResult();
+                AvatarGistResultButtonText = AvatarGistResultAvailable
+                    ? Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.ViewResults.New")
+                    : Utility.I18NString("UI.Tab.Secrets.Group.AlertList.Action.Avatar.ViewResults");
 
                 // Update Open Logs collection
                 RefreshOpenLogs();

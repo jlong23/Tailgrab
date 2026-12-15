@@ -1,4 +1,4 @@
-﻿using ConcurrentPriorityQueue.Core;
+using ConcurrentPriorityQueue.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NLog;
@@ -124,7 +124,7 @@ namespace Tailgrab
 
                 _Logger.Info("Starting Avatar Manager...");
                 avatarManager = new AvatarManager(this);
-                _ = Task.Run(() => avatarManager.ProcessAvatarGistList());
+                _ = avatarManager.ProcessAvatarGistList();
 
                 _Logger.Info("Starting Moderation Manager...");
                 moderationManager = new ModerationManager(this);
@@ -581,8 +581,11 @@ namespace Tailgrab
             }
 
             _Logger.Info("Processing Avatar GIST list on demand...");
-            await avatarManager.ProcessAvatarGistList();
-            _Logger.Info("Avatar GIST list processing completed.");
+            bool started = await avatarManager.ProcessAvatarGistList();
+            if (!started)
+            {
+                _Logger.Info("Avatar GIST list processing request skipped because a run is already in progress.");
+            }
         }
 
         public async Task ProcessGroupGist( string gistUrl, bool ignoreChecksum )

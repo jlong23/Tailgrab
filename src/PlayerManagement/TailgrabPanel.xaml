@@ -1860,11 +1860,17 @@ Title="Tailgrab Player Panel"
                                                 Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.Action.Avatar.CheckNow}" 
                                                 Width="100" Margin="6,2" HorizontalAlignment="Left"
                                                 Click="CheckAvatarGist_Click" IsEnabled="False"/>
-                                        <Button Grid.Row="3" Grid.Column="3" 
-                                                Name="avatarGistExportButton" 
-                                                Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.Action.Avatar.ExportToClipboard}" 
-                                                Width="150" Margin="6,2" HorizontalAlignment="Left"
-                                                Click="ExportAvatarGist_Click"/>
+                                        <StackPanel Grid.Row="3" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <Button Name="avatarGistExportButton" 
+                                                    Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.Action.Avatar.ExportToClipboard}" 
+                                                    Width="150" Margin="6,2" HorizontalAlignment="Left"
+                                                    Click="ExportAvatarGist_Click"/>
+                                            <Button Name="avatarGistViewResultsButton"
+                                                    Content="{Binding AvatarGistResultButtonText, Mode=OneWay}"
+                                                    Width="140" Margin="6,2" HorizontalAlignment="Left"
+                                                    Click="ViewAvatarGistResults_Click"
+                                                    IsEnabled="{Binding AvatarGistResultAvailable, Mode=OneWay}"/>
+                                        </StackPanel>
 
                                         <Label Grid.Row="4" Grid.Column="0" 
                                                Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.GroupGistUrl}" 
@@ -4459,6 +4465,12 @@ Title="Tailgrab Player Panel"
                 <TextBlock>
                     <Run Text="{DynamicResource UI.StatusBar.AiQueue}"/>
                     <Run Text="{Binding OllamaQueueLength, Mode=OneWay}" FontWeight="Bold"/>
+                </TextBlock>
+            </StatusBarItem>
+            <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />
+            <StatusBarItem HorizontalAlignment="Right">
+                <TextBlock>
+                    <Run Text="{Binding AvatarGistStatus, Mode=OneWay}" FontWeight="Bold"/>
                 </TextBlock>
             </StatusBarItem>
             <Separator Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}" />

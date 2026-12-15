@@ -210,5 +210,89 @@
             </column>
         </addColumn>
     </changeSet>
+    <changeSet author="jlong" id="v1.1.4-1">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchEnabled"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchEnabled" type="INTEGER" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-2">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchSource"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchSource" type="INTEGER" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-3">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchNotes"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchNotes" type="TEXT"/>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-4">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchLastSeenInFeedAt"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchLastSeenInFeedAt" type="TEXT"/>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-5">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchRemovedAt"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchRemovedAt" type="TEXT"/>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-6">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="AvatarInfo" columnName="WatchRemovedBy"/>
+            </not>
+        </preConditions>
+        <addColumn tableName="AvatarInfo">
+            <column name="WatchRemovedBy" type="TEXT"/>
+        </addColumn>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-7">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists indexName="ix_avtr_watch_enabled" tableName="AvatarInfo"/>
+            </not>
+        </preConditions>
+        <createIndex indexName="ix_avtr_watch_enabled" tableName="AvatarInfo">
+            <column name="WatchEnabled"/>
+        </createIndex>
+    </changeSet>
+    <changeSet author="jlong" id="v1.1.4-8">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists indexName="ix_avtr_watch_source" tableName="AvatarInfo"/>
+            </not>
+        </preConditions>
+        <createIndex indexName="ix_avtr_watch_source" tableName="AvatarInfo">
+            <column name="WatchSource"/>
+        </createIndex>
+    </changeSet>
 
 </databaseChangeLog>
