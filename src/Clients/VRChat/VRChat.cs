@@ -594,6 +594,35 @@ namespace Tailgrab.Clients.VRChat
 
             return groups;
         }
+
+        public List<UserNote> GetUserNotes()
+        {
+            List<UserNote> notes = new List<UserNote>();
+            int pageSize = 100;
+            int pageNumber = 0;
+            try
+            {
+                if (_vrchat != null)
+                {
+                    while (true)
+                    {
+                        int offset = pageNumber * pageSize;
+                        List<UserNote> pageNotes = _vrchat.Users.GetUserNotes(offset, pageSize);
+                        if (pageNotes.Count == 0)
+                        {
+                            break; // No more notes to fetch
+                        }
+                        notes.AddRange(pageNotes);
+                        pageNumber++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error($"Error fetching User Notes: {ex.Message}");
+            }
+            return notes;
+        }
         #endregion
 
         #region Inventory Management
