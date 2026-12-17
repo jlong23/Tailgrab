@@ -129,6 +129,8 @@
     <sys:String x:Key="UI.Tab.KnownAvatars.Column.AvatarName">Avatar Name</sys:String>
     <sys:String x:Key="UI.Tab.KnownAvatars.Column.AvatarId">Avatar ID</sys:String>
     <sys:String x:Key="UI.Tab.KnownAvatars.Column.UserName">User Name</sys:String>
+    <sys:String x:Key="UI.Tab.KnownAvatars.Column.WatchSource">Source</sys:String>
+    <sys:String x:Key="UI.Tab.KnownAvatars.Column.WatchNotes">Notes</sys:String>
     <sys:String x:Key="UI.Tab.KnownAvatars.Column.LastUpdated">Last Updated</sys:String>
 
 
@@ -195,6 +197,8 @@
     
     <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.AvatarGistUrl">Avatar GIST Url:</sys:String>
     <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.GroupGistUrl">Group GIST Url:</sys:String>
+    <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.KeepLegacyAvatarCsv">Keep legacy Avatars.csv and upload Avatars-V120.csv</sys:String>
+    <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.KeepLegacyAvatarCsv.tooltip">When enabled, uploads Avatars.csv in legacy 3-column format and also uploads Avatars-V120.csv in the new format.</sys:String>
     <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.Action.Avatar.CheckNow">Check Now</sys:String>
     <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.Action.Avatar.Checking">Checking...</sys:String>
     <sys:String x:Key="UI.Tab.Secrets.Group.AlertList.Action.Avatar.ExportToClipboard">Export List to Clipboard</sys:String>

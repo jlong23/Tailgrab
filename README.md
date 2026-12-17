@@ -181,6 +181,12 @@ Avatar watch CSV now supports both formats:
 
 For removals in v2 use `Operation=Remove`.
 
+When GitHub GIST automation is enabled, Tailgrab can keep legacy compatibility by uploading:
+- `Avatars.csv` (legacy v1 format)
+- `Avatars-V120.csv` (v2 format)
+
+This behavior is controlled in **Config → Secrets → Alert List Management** with the legacy compatibility checkbox.
+
 My Avatars GIST Export URL:
 ```
 https://gist.githubusercontent.com/jlong23/b4d0d55eaafeffe40e3cffd3da0b2e3b/raw/TG_Avatar.txt

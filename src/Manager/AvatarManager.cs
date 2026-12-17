@@ -225,7 +225,7 @@ namespace Tailgrab.Manager
                             PlayerEvent.EventType.AvatarWatch,
                             $"User has used a Tagged Sexual Avatar : {avatar.Name} alertType: Nuisance");
 
-                        player.AddAlertMessage(AlertClassEnum.Avatar, AlertTypeEnum.Nuisance, $"{avatar.Name}");
+                        player.AddAlertMessage(AlertClassEnum.Avatar, AlertTypeEnum.Nuisance, $"{avatar.Name}", "Avatar has been flagged as sexual content" );
                     }
 
                     PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
@@ -1001,8 +1001,16 @@ namespace Tailgrab.Manager
             {
                 if (ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) && !string.IsNullOrEmpty(gistId))
                 {
-                    gistUrl = await GithubClient.GetGistFileUrl(gistId, "Avatars.csv");
-                    _Logger.Info($"Using GIST URL from GitHub Automation: {gistUrl}");
+                    gistUrl = await GithubClient.GetGistFileUrl(gistId, "Avatars-V120.csv");
+                    if (!string.IsNullOrWhiteSpace(gistUrl))
+                    {
+                        _Logger.Info($"Using GIST URL from GitHub Automation (Avatars-V120.csv): {gistUrl}");
+                    }
+                    else
+                    {
+                        gistUrl = await GithubClient.GetGistFileUrl(gistId, "Avatars.csv");
+                        _Logger.Info($"Using GIST URL from GitHub Automation (Avatars.csv fallback): {gistUrl}");
+                    }
                 }
                 else
                 {
@@ -1466,9 +1474,19 @@ namespace Tailgrab.Manager
 
         public async Task<string> GetAvatarExport()
         {
+            return await GetAvatarExportInternal(includeV120Columns: true);
+        }
+
+        public async Task<string> GetAvatarExportLegacy()
+        {
+            return await GetAvatarExportInternal(includeV120Columns: false);
+        }
+
+        private async Task<string> GetAvatarExportInternal(bool includeV120Columns)
+        {
             try
             {
-                if(_serviceRegistry == null)
+                if (_serviceRegistry == null)
                 {
                     _Logger.Warn("ServiceRegistry is not initialized.");
                     return string.Empty;
@@ -1496,8 +1514,15 @@ namespace Tailgrab.Manager
                 foreach (var avatar in avatarInfos)
                 {
                     string alertTypeString = AlertTypeEnumMapper.MapEnumToString(avatar.AlertType);
-                    string watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(avatar.WatchSource);
-                    sb.AppendLine($"{Utility.EscapeCsvField(avatar.AvatarId)},{Utility.EscapeCsvField(avatar.AvatarName)},{Utility.EscapeCsvField(alertTypeString)},Upsert,{Utility.EscapeCsvField(watchSource)},{Utility.EscapeCsvField(avatar.WatchNotes ?? string.Empty)}");
+                    if (includeV120Columns)
+                    {
+                        string watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(avatar.WatchSource);
+                        sb.AppendLine($"{Utility.EscapeCsvField(avatar.AvatarId)},{Utility.EscapeCsvField(avatar.AvatarName)},{Utility.EscapeCsvField(alertTypeString)},Upsert,{Utility.EscapeCsvField(watchSource)},{Utility.EscapeCsvField(avatar.WatchNotes ?? string.Empty)}");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"{Utility.EscapeCsvField(avatar.AvatarId)},{Utility.EscapeCsvField(avatar.AvatarName)},{Utility.EscapeCsvField(alertTypeString)}");
+                    }
                 }
 
                 return sb.ToString();
@@ -1914,7 +1939,16 @@ namespace Tailgrab.Manager
                         PlayerEvent.EventType.AvatarWatch, 
                         $"User has used a watched Avatar : {avatarName} alertType: {watchedAvatar.AlertType}");
 
-                    player.AddAlertMessage(AlertClassEnum.Avatar, watchedAvatar.AlertType, $"{avatarName}");
+                    // Add Avatar Note to Player Event if present
+                    if (!string.IsNullOrWhiteSpace(watchedAvatar.WatchNotes))
+                    {
+                        PlayerManager.AddPlayerEventByDisplayName(player.DisplayName,
+                            PlayerEvent.EventType.AvatarWatch,
+                            $"Avatar Note : {watchedAvatar.WatchNotes}");
+                    }
+
+                    player.AddAlertMessage(AlertClassEnum.Avatar, watchedAvatar.AlertType, $"{avatarName}", 
+                        !string.IsNullOrWhiteSpace(watchedAvatar.WatchNotes) ? watchedAvatar.WatchNotes : null);
 
                     PostOverlayAlert(player.DisplayName, avatarName, watchedAvatar.AlertType);
                 }

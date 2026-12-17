@@ -1249,12 +1249,13 @@ namespace Tailgrab.PlayerManagement
         public string AuthorName { get; set; } = authorName;
     }
 
-    public class AlertMessage(AlertClassEnum alertClass, AlertTypeEnum alertType, string color, string message)
+    public class AlertMessage(AlertClassEnum alertClass, AlertTypeEnum alertType, string color, string message, string? attachedNote = null)
     {
         public AlertClassEnum AlertClass { get; set; } = alertClass;
         public AlertTypeEnum AlertType { get; set; } = alertType;
         public string Color { get; set; } = color;
         public string Message { get; set; } = message;
+        public string? AttachedNote { get; set; } = attachedNote;
         public DateTime Timestamp { get; set; } = DateTime.Now;
     }
 
@@ -1369,6 +1370,7 @@ namespace Tailgrab.PlayerManagement
                         // Add AlertType icon with message
                         AlertDisplayItem item = AlertClassEnumMapper.MapEnumToAlertDisplayItem(alert.AlertClass);
                         item.Description = $"{alert.Message}";
+                        item.AttachedNote = alert.AttachedNote;
                         displayItems.Add(item);
                     }
                 }
@@ -1475,10 +1477,10 @@ namespace Tailgrab.PlayerManagement
             }
         }
 
-        public void AddAlertMessage(AlertClassEnum alertClass, AlertTypeEnum alertType, string message)
+        public void AddAlertMessage(AlertClassEnum alertClass, AlertTypeEnum alertType, string message, string? attachedNote = null)
         {
             string alertColor = PlayerManager.GetAlertColor(alertClass, alertType);
-            AlertMessage newAlert = new(alertClass, alertType, alertColor, message);
+            AlertMessage newAlert = new(alertClass, alertType, alertColor, message, attachedNote);
             _AlertMessage.Add(newAlert);
 
             foreach (AlertMessage alert in _AlertMessage)

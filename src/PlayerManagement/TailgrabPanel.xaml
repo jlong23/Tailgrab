@@ -383,11 +383,11 @@ Title="Tailgrab Player Panel"
                                                         </ItemsControl.ItemsPanel>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
-                                                                <StackPanel Orientation="Horizontal" Margin="0,0,5,0"
-                                                                            ToolTip="{Binding IconClass}">
+                                                                <StackPanel Orientation="Horizontal" Margin="0,0,5,0">
                                                                     <Viewbox Width="16" Height="16" 
                                                                              VerticalAlignment="Center"
-                                                                             Margin="0,0,4,0">
+                                                                             Margin="0,0,4,0"
+                                                                             ToolTip="{Binding AttachedNote}">
                                                                         <Canvas Width="24" Height="24">
                                                                             <Path Data="{Binding IconGeometry}" 
                                                                                   Fill="{Binding IconBrush}"/>
@@ -398,7 +398,8 @@ Title="Tailgrab Player Panel"
                                                                                TextWrapping="NoWrap"
                                                                                FontWeight="Bold"
                                                                                FontSize="12"
-                                                                               Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListViewItem}, Path=Foreground}"/>
+                                                                               Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListViewItem}, Path=Foreground}"
+                                                                               ToolTip="{Binding AttachedNote}"/>
                                                                 </StackPanel>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -654,7 +655,8 @@ Title="Tailgrab Player Panel"
                                                                 <StackPanel Orientation="Horizontal" Margin="0,0,5,0">
                                                                     <Viewbox Width="16" Height="16" 
                                                                              VerticalAlignment="Center"
-                                                                             Margin="0,0,4,0">
+                                                                             Margin="0,0,4,0"
+                                                                             ToolTip="{Binding AttachedNote}">
                                                                         <Canvas Width="24" Height="24">
                                                                             <Path Data="{Binding IconGeometry}" 
                                                                                   Fill="{Binding IconBrush}"/>
@@ -665,7 +667,8 @@ Title="Tailgrab Player Panel"
                                                                                TextWrapping="NoWrap"
                                                                                FontWeight="Bold"
                                                                                FontSize="12"
-                                                                               Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListViewItem}, Path=Foreground}"/>
+                                                                               Foreground="{Binding RelativeSource={RelativeSource AncestorType=ListViewItem}, Path=Foreground}"
+                                                                               ToolTip="{Binding AttachedNote}"/>
                                                                 </StackPanel>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -1333,6 +1336,8 @@ Title="Tailgrab Player Panel"
                                         </DataGridTemplateColumn>
 
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.UserName}" Binding="{Binding UserName}" SortMemberPath="UserName" Width="150*" IsReadOnly="True" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.WatchSource}" Binding="{Binding WatchSource, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="WatchSource" Width="120" IsReadOnly="False" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.WatchNotes}" Binding="{Binding WatchNotes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="WatchNotes" Width="280*" IsReadOnly="False" />
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownAvatars.Column.LastUpdated}" Binding="{Binding UpdatedAt, StringFormat={}{0:u}}" SortMemberPath="UpdatedAt" Width="150" IsReadOnly="True" />
                                     </DataGrid.Columns>
                                 </DataGrid>
@@ -1819,6 +1824,7 @@ Title="Tailgrab Player Panel"
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
 
                                         <Label Grid.Row="0" Grid.Column="0" 
@@ -1889,6 +1895,12 @@ Title="Tailgrab Player Panel"
                                                 Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.Action.Group.ExportToClipboard}" 
                                                 Width="150" Margin="6,2" HorizontalAlignment="Left"
                                                 Click="ExportGroupGist_Click"/>
+
+                                        <CheckBox Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="4"
+                                                  Name="KeepLegacyAvatarCsv"
+                                                  Margin="6,8,6,2"
+                                                  Content="{DynamicResource UI.Tab.Secrets.Group.AlertList.KeepLegacyAvatarCsv}"
+                                                  ToolTip="{DynamicResource UI.Tab.Secrets.Group.AlertList.KeepLegacyAvatarCsv.tooltip}"/>
                                     </Grid>
                                 </GroupBox>
 

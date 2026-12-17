@@ -15,5 +15,6 @@ namespace Tailgrab.PlayerManagement
         public string IconClass { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
         public string AlertColor { get; set; } = string.Empty;
+        public string? AttachedNote { get; set; }
     }
 }

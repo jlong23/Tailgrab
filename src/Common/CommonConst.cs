@@ -8,7 +8,7 @@ namespace Tailgrab.Common
         public static readonly string VRCHAT_APP_LOG_PATH = Path.Combine(UserProfile, @"AppData", "LocalLow", "VRChat", "VRChat");
 
         public static string APPLICATION_LOCAL_DATA_PATH = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tailgrab");
-        public const string APPLICATION_LOCAL_DATABASE = "tailgrab.db";
+        public const string APPLICATION_LOCAL_DATABASE = "tailgrabV1.2.db";
         public const string ApplicationName = "Tailgrab";
         public const string CompanyName = "DeviousFox";
         public const string ConfigRegistryPath = "Software\\DeviousFox\\Tailgrab\\Config";
@@ -71,6 +71,7 @@ namespace Tailgrab.Common
         public const string Registry_Avatar_Feed_Removal_Mode = "GIST_AVATAR_FEED_REMOVAL_MODE";
         public const string Registry_Avatar_Feed_Validation_Mode = "GIST_AVATAR_FEED_VALIDATION_MODE";
         public const string Registry_Avatar_Feed_Validation_Window_Days = "GIST_AVATAR_FEED_VALIDATION_WINDOW_DAYS";
+        public const string Registry_Avatar_Gist_Keep_Legacy_Format = "GIST_AVATAR_KEEP_LEGACY_FORMAT";
         public static string Registry_Github_Use_Automation = "GITHUB_USE_AUTOMATION";
         public const string Registry_Github_Gist_PAT = "GITHUB_GIST_PAT";
         public const string Registry_Github_Gist_ID = "GITHUB_GIST_ID";

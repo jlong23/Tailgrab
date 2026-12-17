@@ -1577,6 +1577,7 @@ namespace Tailgrab.PlayerManagement
 
             // GitHub Gist Automation Settings
             UseGistAutomation.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false);
+            KeepLegacyAvatarCsv.IsChecked = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Avatar_Gist_Keep_Legacy_Format, true);
             if (!string.IsNullOrEmpty(GithubGistPAT)) GithubPersonalAccessToken.ToolTip = "Stored (hidden)";
             if (!string.IsNullOrEmpty(GithubGistPAT)) GithubPersonalAccessToken.Text = string.Empty;
             if (!string.IsNullOrEmpty(GithubGistID)) GithubGistUrl.Text = GithubGistID;
@@ -1749,6 +1750,7 @@ namespace Tailgrab.PlayerManagement
 
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Avatar_Gist, avatarGistUrl.Text.Trim() ?? string.Empty);
                 ConfigStore.PutStoredKeyString(CommonConst.Registry_Group_Gist, groupGistUrl.Text.Trim() ?? string.Empty);
+                ConfigStore.PutStoredKeyBool(CommonConst.Registry_Avatar_Gist_Keep_Legacy_Format, KeepLegacyAvatarCsv.IsChecked == true);
             }
             catch (Exception ex)
             {
@@ -2236,7 +2238,15 @@ namespace Tailgrab.PlayerManagement
             try
             {
                 List<GistFileUpdate> gistFiles = new List<GistFileUpdate>();
-                gistFiles.Add(new GistFileUpdate { Name = "Avatars.csv", content = await _serviceRegistry.GetAvatarManager().GetAvatarExport() });
+                bool keepLegacyFormat = ConfigStore.GetStoredKeyBool(CommonConst.Registry_Avatar_Gist_Keep_Legacy_Format, true);
+                string avatarExportV120 = await _serviceRegistry.GetAvatarManager().GetAvatarExport();
+                string avatarExportLegacy = await _serviceRegistry.GetAvatarManager().GetAvatarExportLegacy();
+
+                if (keepLegacyFormat)
+                {
+                    gistFiles.Add(new GistFileUpdate { Name = "Avatars.csv", content = avatarExportLegacy });
+                }
+                gistFiles.Add(new GistFileUpdate { Name = "Avatars-V120.csv", content = avatarExportV120 });
                 gistFiles.Add(new GistFileUpdate { Name = "Groups.csv", content = await _serviceRegistry.GetGroupManager().GetGroupExport() });
                 await GithubClient.UpdateGist(
                         ConfigStore.LoadSecret(CommonConst.Registry_Github_Gist_PAT),
@@ -4624,25 +4634,35 @@ namespace Tailgrab.PlayerManagement
                 {
                     var db = _serviceRegistry.GetDBContext();
                     var entity = db.AvatarInfos.Find(vm.AvatarId);
-                    if (entity != null)
+                    if (entity == null)
                     {
-                        entity.AlertType = vm.AlertType;
-                        entity.UpdatedAt = DateTime.UtcNow;
-                        db.AvatarInfos.Update(entity);
-                        db.SaveChanges();
-                        vm.UpdatedAt = entity.UpdatedAt;
+                        return;
+                    }
 
-                        if (vm.AlertType >= AlertTypeEnum.Nuisance)
-                        {
-                            await _serviceRegistry.GetVRChatAPIClient().BlockAvatarGlobal(vm.AvatarId);
-                        }
-                        else
-                        {
-                            await _serviceRegistry.GetVRChatAPIClient().DeleteAvatarGlobal(vm.AvatarId);
-                        }
+                    entity.AlertType = vm.AlertType;
+                    entity.WatchEnabled = vm.AlertType > AlertTypeEnum.None;
+                    entity.WatchSource = AvatarWatchSourceEnumMapper.MapStringToEnum(vm.WatchSource);
+                    entity.WatchNotes = string.IsNullOrWhiteSpace(vm.WatchNotes) ? null : vm.WatchNotes.Trim();
+                    entity.UpdatedAt = DateTime.UtcNow;
+                    db.AvatarInfos.Update(entity);
+                    db.SaveChanges();
+                    vm.UpdatedAt = entity.UpdatedAt;
+                    vm.WatchSource = AvatarWatchSourceEnumMapper.MapEnumToString(entity.WatchSource);
+                    vm.WatchNotes = entity.WatchNotes ?? string.Empty;
+
+                    if (vm.AlertType >= AlertTypeEnum.Nuisance)
+                    {
+                        await _serviceRegistry.GetVRChatAPIClient().BlockAvatarGlobal(vm.AvatarId);
+                    }
+                    else
+                    {
+                        await _serviceRegistry.GetVRChatAPIClient().DeleteAvatarGlobal(vm.AvatarId);
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, $"Failed to update avatar metadata for {vm.AvatarId}");
+                }
             }
         }
         private void AvatarFetch_Click(object sender, RoutedEventArgs e)

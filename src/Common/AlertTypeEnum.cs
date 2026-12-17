@@ -32,12 +32,12 @@ namespace Tailgrab.Common
 
         public static AlertTypeEnum MapStringToEnum(string alertType)
         {
-            return alertType switch
+            return alertType.ToLowerInvariant() switch
             {
-                "Watch" => AlertTypeEnum.Watch,
-                "Nuisance" => AlertTypeEnum.Nuisance,
-                "Crasher" => AlertTypeEnum.Crasher,
-                "Staff" => AlertTypeEnum.Staff,
+                "watch" => AlertTypeEnum.Watch,
+                "nuisance" => AlertTypeEnum.Nuisance,
+                "crasher" => AlertTypeEnum.Crasher,
+                "staff" => AlertTypeEnum.Staff,
                 _ => AlertTypeEnum.None
             };
         }

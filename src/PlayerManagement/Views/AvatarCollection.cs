@@ -160,6 +160,8 @@ namespace Tailgrab.PlayerManagement.Views
     public class AvatarInfoViewModel : INotifyPropertyChanged
     {
         private AlertTypeEnum _alertType;
+        private string _watchNotes = string.Empty;
+        private string _watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(AvatarWatchSourceEnum.Unknown);
 
         public string AvatarId { get; set; }
         public string AvatarName { get; set; }
@@ -179,6 +181,32 @@ namespace Tailgrab.PlayerManagement.Views
             }
         }
 
+        public string WatchSource
+        {
+            get => _watchSource;
+            set
+            {
+                if (_watchSource != value)
+                {
+                    _watchSource = value;
+                    OnPropertyChanged(nameof(WatchSource));
+                }
+            }
+        }
+
+        public string WatchNotes
+        {
+            get => _watchNotes;
+            set
+            {
+                if (_watchNotes != value)
+                {
+                    _watchNotes = value;
+                    OnPropertyChanged(nameof(WatchNotes));
+                }
+            }
+        }
+
         public AvatarInfoViewModel(Tailgrab.Models.AvatarInfo a)
         {
             AvatarId = a.AvatarId;
@@ -186,6 +214,8 @@ namespace Tailgrab.PlayerManagement.Views
             UpdatedAt = a.UpdatedAt;
             AlertType = a.AlertType;
             UserName = a.UserName ?? "Unknown";
+            WatchSource = AvatarWatchSourceEnumMapper.MapEnumToString(a.WatchSource);
+            WatchNotes = a.WatchNotes ?? string.Empty;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
