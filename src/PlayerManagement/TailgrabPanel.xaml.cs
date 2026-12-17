@@ -2247,7 +2247,12 @@ namespace Tailgrab.PlayerManagement
                     gistFiles.Add(new GistFileUpdate { Name = "Avatars.csv", content = avatarExportLegacy });
                 }
                 gistFiles.Add(new GistFileUpdate { Name = "Avatars-V120.csv", content = avatarExportV120 });
-                gistFiles.Add(new GistFileUpdate { Name = "Groups.csv", content = await _serviceRegistry.GetGroupManager().GetGroupExport() });
+
+                string groupExportV120 = await _serviceRegistry.GetGroupManager().GetGroupExport();
+                string groupExportLegacy = await _serviceRegistry.GetGroupManager().GetGroupExportLegacy();
+                gistFiles.Add(new GistFileUpdate { Name = "Groups.csv", content = groupExportLegacy });
+                gistFiles.Add(new GistFileUpdate { Name = "Groups-V120.csv", content = groupExportV120 });
+
                 await GithubClient.UpdateGist(
                         ConfigStore.LoadSecret(CommonConst.Registry_Github_Gist_PAT),
                         ConfigStore.GetStoredKeyString(CommonConst.Registry_Github_Gist_ID),
@@ -4867,16 +4872,26 @@ namespace Tailgrab.PlayerManagement
                 {
                     var db = _serviceRegistry.GetDBContext();
                     var entity = db.GroupInfos.Find(vm.GroupId);
-                    if (entity != null)
+                    if (entity == null)
                     {
-                        entity.AlertType = vm.AlertType;
-                        entity.UpdatedAt = DateTime.UtcNow;
-                        db.GroupInfos.Update(entity);
-                        db.SaveChanges();
-                        vm.UpdatedAt = entity.UpdatedAt;
+                        return;
                     }
+
+                    entity.AlertType = vm.AlertType;
+                    entity.WatchEnabled = vm.AlertType > AlertTypeEnum.None;
+                    entity.WatchSource = AvatarWatchSourceEnumMapper.MapStringToEnum(vm.WatchSource);
+                    entity.WatchNotes = string.IsNullOrWhiteSpace(vm.WatchNotes) ? null : vm.WatchNotes.Trim();
+                    entity.UpdatedAt = DateTime.UtcNow;
+                    db.GroupInfos.Update(entity);
+                    db.SaveChanges();
+                    vm.UpdatedAt = entity.UpdatedAt;
+                    vm.WatchSource = AvatarWatchSourceEnumMapper.MapEnumToString(entity.WatchSource);
+                    vm.WatchNotes = entity.WatchNotes ?? string.Empty;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, $"Failed to update group metadata for {vm.GroupId}");
+                }
             }
         }
 

@@ -154,7 +154,8 @@ namespace Tailgrab.Manager
                 _Logger.Info($"Ollama classification for inventory item {processItem.InventoryId}: {aiClassification}: {evaluatedText}");
                 if (aIEvalutionEnum > AIEvalutionEnum.OK && evaluated != null && !evaluated.IsIgnored)
                 {
-                    PlayerManager.AddPlayerEventByUserId(player.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation: Spawned Item {processItem.ItemName} ({processItem.ItemType}) was classified {aiClassification}");
+                    PlayerManager.AddPlayerEventByUserId(player.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation: Spawned Item {processItem.ItemName} ({processItem.ItemType}) was classified {aiClassification}");                                        
+                    PlayerManager.AddPlayerEventByUserId(player.UserId, PlayerEvent.EventType.Emoji, $"AI Evaluation Description: {evaluatedText}");
                     player.AddAlertMessage(AlertClassEnum.EmojiSticker, AlertTypeEnum.Nuisance, $"{aiClassification}");
                 }
 

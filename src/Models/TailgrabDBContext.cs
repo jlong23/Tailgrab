@@ -98,9 +98,13 @@ public partial class TailgrabDBContext : DbContext
 
             entity.Property(e => e.CreatedAt).HasColumnName("createDate");
             entity.Property(e => e.UpdatedAt).HasColumnName("updateDate");
+            entity.Property(g => g.WatchEnabled).HasDefaultValue(true);
+            entity.Property(g => g.WatchSource).HasDefaultValue(AvatarWatchSourceEnum.Unknown);
 
             entity.HasIndex(g => g.GroupName);
             entity.HasIndex(g => g.AlertType);
+            entity.HasIndex(g => g.WatchEnabled);
+            entity.HasIndex(g => g.WatchSource);
         });
 
         modelBuilder.Entity<GroupManagement>(entity =>
@@ -179,6 +183,14 @@ public partial class TailgrabDBContext : DbContext
             new SqlMigration("CREATE INDEX IF NOT EXISTS ix_avtr_watch_source ON AvatarInfo(WatchSource)", true),
             new SqlMigration("CREATE INDEX IF NOT EXISTS ix_grp_gname ON GroupInfo(groupName)", true),
             new SqlMigration("CREATE INDEX IF NOT EXISTS ix_grp_alert ON GroupInfo(alertType)", true),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchEnabled INTEGER NOT NULL DEFAULT 1", false),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchSource INTEGER NOT NULL DEFAULT 0", false),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchNotes TEXT", false),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchLastSeenInFeedAt TEXT", false),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchRemovedAt TEXT", false),
+            new SqlMigration("ALTER TABLE GroupInfo ADD COLUMN WatchRemovedBy TEXT", false),
+            new SqlMigration("CREATE INDEX IF NOT EXISTS ix_grp_watch_enabled ON GroupInfo(WatchEnabled)", true),
+            new SqlMigration("CREATE INDEX IF NOT EXISTS ix_grp_watch_source ON GroupInfo(WatchSource)", true),
             new SqlMigration("CREATE TABLE IF NOT EXISTS GroupManagement ( GroupId TEXT NOT NULL CONSTRAINT PK_GroupManagement PRIMARY KEY, GroupName TEXT NULL, createDate TEXT NOT NULL, updateDate TEXT NULL )", true),
             new SqlMigration("CREATE INDEX IF NOT EXISTS ix_grpm_gname ON GroupManagement(groupName)", true),
 
@@ -518,6 +530,8 @@ public partial class TailgrabDBContext : DbContext
                     groupInfo.CreatedAt = DateTime.Parse(createdAt);
                     groupInfo.UpdatedAt = DateTime.Parse(updatedAt);
                     groupInfo.AlertType = isBOS ? AlertTypeEnum.Watch : AlertTypeEnum.None;
+                    groupInfo.WatchEnabled = groupInfo.AlertType > AlertTypeEnum.None;
+                    groupInfo.WatchSource = AvatarWatchSourceEnum.Unknown;
 
                     this.Add(groupInfo);
                     count++;

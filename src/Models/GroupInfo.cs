@@ -14,6 +14,12 @@ public partial class GroupInfo
     public string GroupName{ get; set; }
 
     public AlertTypeEnum AlertType { get; set; } = AlertTypeEnum.None;
+    public bool WatchEnabled { get; set; } = true;
+    public AvatarWatchSourceEnum WatchSource { get; set; } = AvatarWatchSourceEnum.Unknown;
+    public string WatchNotes { get; set; }
+    public DateTime? WatchLastSeenInFeedAt { get; set; }
+    public DateTime? WatchRemovedAt { get; set; }
+    public string WatchRemovedBy { get; set; }
 
     public DateTime CreatedAt { get; set; }
 
@@ -26,6 +32,6 @@ public partial class GroupInfo
 
     public override string ToString()
     {
-        return $"GroupId: {GroupId}, GroupName: {GroupName}, AlertType: {AlertType}, CreatedAt: {CreatedAt}, UpdatedAt: {UpdatedAt}";
+        return $"GroupId: {GroupId}, GroupName: {GroupName}, AlertType: {AlertType}, WatchEnabled={WatchEnabled}, WatchSource={WatchSource}, WatchNotes={WatchNotes}, WatchLastSeenInFeedAt={WatchLastSeenInFeedAt}, WatchRemovedAt={WatchRemovedAt}, WatchRemovedBy={WatchRemovedBy}, CreatedAt: {CreatedAt}, UpdatedAt: {UpdatedAt}";
     }
 }

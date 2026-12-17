@@ -23,6 +23,8 @@ namespace Tailgrab.PlayerManagement
         public PlayerManager( [Required] ServiceRegistry registry)
         {   
             _ServiceRegistry = registry;
+
+            _UserNotes = _ServiceRegistry.GetVRChatAPIClient().GetUserNotes();
         }
 
         private static Dictionary<string, Player> playersByUserId = [];
@@ -41,6 +43,16 @@ namespace Tailgrab.PlayerManagement
         public static readonly AnsiColor COLOR_PREFIX_JOIN = AnsiColor.Green;
         public static readonly AnsiColor COLOR_RESET = AnsiColor.Reset;
         protected static readonly Logger _Logger = LogManager.GetCurrentClassLogger();
+
+        private List<UserNote> _UserNotes = new List<UserNote>();
+        public List<UserNote> UserNotes
+        {
+            get
+            {
+                return _UserNotes;
+            }
+        }
+
 
         // Event for UI and other listeners
         public static event EventHandler<PlayerChangedEventArgs>? PlayerChanged;
@@ -485,6 +497,11 @@ namespace Tailgrab.PlayerManagement
             LocalAvatarId = string.Empty;
         }
 
+        private UserNote? FindUserNote(string userId)
+        {
+            return _UserNotes.FirstOrDefault(note => note.UserId == userId);
+        }
+
 
         private void OnPlayerJoined(string userId, string displayName, bool logOutput)
         {
@@ -519,6 +536,12 @@ namespace Tailgrab.PlayerManagement
             {
                 _Logger.Error("PlayerJoined: Failed to create or retrieve player instance.");
                 return;
+            }
+
+            UserNote? userNote = FindUserNote(userId);
+            if(userNote != null)
+            {
+                player.Events.Add(new PlayerEvent(PlayerEvent.EventType.Moderation, $"User Note: {userNote.Note}"));
             }
 
             // Check for existing avatar mapping

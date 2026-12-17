@@ -150,6 +150,7 @@ namespace Tailgrab.Manager
                     if (classification > AIEvalutionEnum.OK && !evaluated.IsIgnored)
                     {
                         player = PlayerManager.AddPlayerEventByUserId(printInfo.OwnerId, PlayerEvent.EventType.Print, $"AI Evaluation: Print {printInfo.Id} was classified {aiClassification}");
+                        PlayerManager.AddPlayerEventByUserId(printInfo.OwnerId, PlayerEvent.EventType.Print, $"AI Evaluation Description: {evaluatedText}");
                         player?.AddAlertMessage(AlertClassEnum.Print, AlertTypeEnum.Nuisance, $"{aiClassification}");
                     }
                 }

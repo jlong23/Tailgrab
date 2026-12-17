@@ -157,6 +157,9 @@ namespace Tailgrab.PlayerManagement.Views
         public string GroupId { get; set; }
         public string GroupName { get; set; }
         private AlertTypeEnum _AlertType;
+        private string _watchNotes = string.Empty;
+        private string _watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(AvatarWatchSourceEnum.Unknown);
+
         public AlertTypeEnum AlertType
         {
             get => _AlertType;
@@ -169,6 +172,33 @@ namespace Tailgrab.PlayerManagement.Views
                 }
             }
         }
+
+        public string WatchSource
+        {
+            get => _watchSource;
+            set
+            {
+                if (_watchSource != value)
+                {
+                    _watchSource = value;
+                    OnPropertyChanged(nameof(WatchSource));
+                }
+            }
+        }
+
+        public string WatchNotes
+        {
+            get => _watchNotes;
+            set
+            {
+                if (_watchNotes != value)
+                {
+                    _watchNotes = value;
+                    OnPropertyChanged(nameof(WatchNotes));
+                }
+            }
+        }
+
         public DateTime? UpdatedAt { get; set; }
 
         public GroupInfoViewModel(Tailgrab.Models.GroupInfo a)
@@ -177,6 +207,8 @@ namespace Tailgrab.PlayerManagement.Views
             GroupName = a.GroupName;
             AlertType = a.AlertType;
             UpdatedAt = a.UpdatedAt;
+            WatchSource = AvatarWatchSourceEnumMapper.MapEnumToString(a.WatchSource);
+            WatchNotes = a.WatchNotes ?? string.Empty;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

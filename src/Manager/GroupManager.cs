@@ -224,14 +224,14 @@ namespace Tailgrab.Manager
                     }
                     player?.AddAlertMessage(AlertClassEnum.Moderation, AlertTypeEnum.Nuisance, "Past Moderations");
                 }
-
             }
 
             return userModerations;
         }
 
 
-        private static string UpdateGroupInfo(TailgrabDBContext dBContext, QueuedProcess item, ref Player? player, ref AlertTypeEnum maxAlertType, LimitedUserGroups group, GroupInfo groupInfo)
+        private static string UpdateGroupInfo(TailgrabDBContext dBContext, QueuedProcess item, ref Player? player, 
+            ref AlertTypeEnum maxAlertType, LimitedUserGroups group, GroupInfo groupInfo)
         {
             // We will update the group name on each lookup in case it changes, but not reset the alert level as that is user defined
             groupInfo.GroupName = group.Name;
@@ -241,7 +241,13 @@ namespace Tailgrab.Manager
             if (groupInfo.AlertType > AlertTypeEnum.None)
             {
                 player = PlayerManager.AddPlayerEventByUserId(item.UserId ?? string.Empty, PlayerEvent.EventType.GroupWatch, $"User is member of group: {groupInfo.GroupName} with alert level {groupInfo.AlertType}");
-                player?.AddAlertMessage(AlertClassEnum.Group, groupInfo.AlertType, groupInfo.GroupName);
+                if( !string.IsNullOrWhiteSpace(groupInfo.WatchNotes))
+                {
+                    player = PlayerManager.AddPlayerEventByUserId(item.UserId ?? string.Empty, PlayerEvent.EventType.GroupWatch, $"Group Note : {groupInfo.WatchNotes}");
+                }
+
+                player?.AddAlertMessage(AlertClassEnum.Group, groupInfo.AlertType, groupInfo.GroupName, 
+                    !string.IsNullOrWhiteSpace(groupInfo.WatchNotes) ? groupInfo.WatchNotes : null);
                 maxAlertType = maxAlertType < groupInfo.AlertType ? groupInfo.AlertType : maxAlertType;
                 return groupInfo.GroupName + "<br>";
             }
@@ -256,6 +262,8 @@ namespace Tailgrab.Manager
                 GroupId = group.GroupId,
                 GroupName = group.Name,
                 AlertType = AlertTypeEnum.None,
+                WatchEnabled = false,
+                WatchSource = AvatarWatchSourceEnum.Unknown,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
@@ -434,6 +442,8 @@ namespace Tailgrab.Manager
                 {
                     // Update existing record
                     existingGroupInfo.AlertType = vm.AlertType;
+                    existingGroupInfo.WatchEnabled = vm.AlertType > AlertTypeEnum.None;
+                    existingGroupInfo.WatchSource = AvatarWatchSourceEnum.Manager;
                     existingGroupInfo.UpdatedAt = DateTime.UtcNow;
 
                     dbContext.GroupInfos.Update(existingGroupInfo);
@@ -449,6 +459,8 @@ namespace Tailgrab.Manager
                         GroupId = vm.GroupId,
                         GroupName = vm.Name,
                         AlertType = vm.AlertType,
+                        WatchEnabled = vm.AlertType > AlertTypeEnum.None,
+                        WatchSource = AvatarWatchSourceEnum.Manager,
                         CreatedAt = DateTime.UtcNow,
                         UpdatedAt = DateTime.UtcNow
                     };
@@ -506,8 +518,16 @@ namespace Tailgrab.Manager
                 if (ConfigStore.GetStoredKeyBool(CommonConst.Registry_Github_Use_Automation, false) == true &&
                  !string.IsNullOrEmpty(gistId))
                 {
-                    gistUrl = await GithubClient.GetGistFileUrl(gistId, "Groups.csv");
-                    logger.Info($"Using GIST URL from GitHub Automation: {gistUrl}");
+                    gistUrl = await GithubClient.GetGistFileUrl(gistId, "Groups-V120.csv");
+                    if (!string.IsNullOrWhiteSpace(gistUrl))
+                    {
+                        logger.Info($"Using GIST URL from GitHub Automation (Groups-V120.csv): {gistUrl}");
+                    }
+                    else
+                    {
+                        gistUrl = await GithubClient.GetGistFileUrl(gistId, "Groups.csv");
+                        logger.Info($"Using GIST URL from GitHub Automation (Groups.csv fallback): {gistUrl}");
+                    }
                 }
                 else
                 {
@@ -688,6 +708,11 @@ namespace Tailgrab.Manager
                         continue;
                     }
 
+                    if (lineNumber == 1 && (line.Contains("GroupId", StringComparison.OrdinalIgnoreCase) || line.StartsWith("Id,", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
                     GroupImportItem? item = ProcessGroupLineItem(line, lineNumber);
                     if (item != null)
                     {
@@ -715,6 +740,14 @@ namespace Tailgrab.Manager
             string groupId = columns[0].Trim().Trim('"');
             string groupName = columns[1].Trim().Trim('"');
             string groupAlert = columns[2].Trim().Trim('"');
+            string operationRaw = columns.Length > 3 ? columns[3].Trim().Trim('"') : "Upsert";
+            string sourceRaw = columns.Length > 4 ? columns[4].Trim().Trim('"') : "Gist";
+            string notes = columns.Length > 5 ? columns[5].Trim().Trim('"') : string.Empty;
+
+            if (lineNumber == 1 && (groupId.Equals("GroupId", StringComparison.OrdinalIgnoreCase) || groupId.Equals("Id", StringComparison.OrdinalIgnoreCase)))
+            {
+                return null;
+            }
 
             if (string.IsNullOrWhiteSpace(groupId))
             {
@@ -723,14 +756,25 @@ namespace Tailgrab.Manager
                 return null;
             }
 
-            // Convert the alert type string to the AlertTypeEnum, defaulting to None if parsing fails
             AlertTypeEnum alertType = AlertTypeEnum.None;
             if (!Enum.TryParse<AlertTypeEnum>(groupAlert, out alertType))
             {
                 logger.Warn($"Line {lineNumber}: Invalid AlertType '{groupAlert}' for Group ID '{groupId}', defaulting to None.");
             }
 
-            return new GroupImportItem(lineNumber, groupId, groupName, alertType);
+            GroupFeedOperation operation = GroupFeedOperation.Upsert;
+            if (!string.IsNullOrWhiteSpace(operationRaw) && operationRaw.Equals("Remove", StringComparison.OrdinalIgnoreCase))
+            {
+                operation = GroupFeedOperation.Remove;
+            }
+
+            AvatarWatchSourceEnum source = AvatarWatchSourceEnumMapper.MapStringToEnum(sourceRaw);
+            if (source == AvatarWatchSourceEnum.Unknown)
+            {
+                source = AvatarWatchSourceEnum.Gist;
+            }
+
+            return new GroupImportItem(lineNumber, groupId, groupName, alertType, operation, source, notes);
         }
 
         private async Task<int> ProcessGroupListData(List<GroupImportItem> importList)
@@ -744,12 +788,13 @@ namespace Tailgrab.Manager
             gistRecordCount = importList.Count();
             gistProcessedCount = 0;
             int processedCount = 0;
+            DateTime nowUtc = DateTime.UtcNow;
             foreach (GroupImportItem item in importList)
             {
                 logger.Debug($"Line {item.LineNumber}: Processing {item.ToString()}");
                 try
                 {
-                    // Fetch/Refresh the GroupInfo from VRC 
+                    // Fetch/Refresh the GroupInfo from VRC
                     GroupInfo? groupInfo = await AddUpdateGroupFromVRC(item.GroupId);
                     if (groupInfo == null)
                     {
@@ -757,19 +802,60 @@ namespace Tailgrab.Manager
                         continue;
                     }
 
-                    // Update alert types only if the current AlertType is lower than the new one (i.e., None < Watch < Nuisance < Crasher)
-                    if (groupInfo.AlertType < item.AlertType)
+                    if (item.Operation == GroupFeedOperation.Remove)
                     {
-                        groupInfo.AlertType = item.AlertType;
-                        groupInfo.UpdatedAt = DateTime.UtcNow;
-                        serviceRegistry.GetDBContext().GroupInfos.Update(groupInfo);
-                        processedCount++;
-                        logger.Debug($"Line {item.LineNumber}: Set AlertType for Group ID '{item.GroupId}' to '{item.AlertType}'");
+                        bool hadChanges = groupInfo.WatchEnabled ||
+                                          groupInfo.AlertType != AlertTypeEnum.None ||
+                                          groupInfo.WatchSource != item.Source;
+
+                        groupInfo.WatchEnabled = false;
+                        groupInfo.AlertType = AlertTypeEnum.None;
+                        groupInfo.WatchRemovedAt = nowUtc;
+                        groupInfo.WatchRemovedBy = "GistRemove";
+                        groupInfo.WatchLastSeenInFeedAt = nowUtc;
+                        groupInfo.WatchSource = item.Source;
+                        if (!string.IsNullOrWhiteSpace(item.Notes))
+                        {
+                            groupInfo.WatchNotes = item.Notes;
+                        }
+                        groupInfo.UpdatedAt = nowUtc;
+
+                        if (hadChanges)
+                        {
+                            processedCount++;
+                        }
+                        logger.Debug($"Line {item.LineNumber}: Removed Group ID '{item.GroupId}' from managed watch list.");
                     }
                     else
                     {
-                        logger.Debug($"Line {item.LineNumber}: Group ID '{item.GroupId}' already has AlertType, skipping.");
+                        bool hadChanges =
+                            !string.Equals(groupInfo.GroupName, item.GroupName, StringComparison.Ordinal) ||
+                            groupInfo.AlertType != item.AlertType ||
+                            !groupInfo.WatchEnabled ||
+                            groupInfo.WatchSource != item.Source ||
+                            (!string.IsNullOrWhiteSpace(item.Notes) && !string.Equals(groupInfo.WatchNotes, item.Notes, StringComparison.Ordinal));
+
+                        groupInfo.GroupName = item.GroupName;
+                        groupInfo.AlertType = item.AlertType;
+                        groupInfo.WatchEnabled = item.AlertType > AlertTypeEnum.None;
+                        groupInfo.WatchSource = item.Source;
+                        groupInfo.WatchLastSeenInFeedAt = nowUtc;
+                        groupInfo.WatchRemovedAt = null;
+                        groupInfo.WatchRemovedBy = null;
+                        if (!string.IsNullOrWhiteSpace(item.Notes))
+                        {
+                            groupInfo.WatchNotes = item.Notes;
+                        }
+                        groupInfo.UpdatedAt = nowUtc;
+
+                        if (hadChanges)
+                        {
+                            processedCount++;
+                        }
+                        logger.Debug($"Line {item.LineNumber}: Upserted Group ID '{item.GroupId}' with alert '{item.AlertType}'.");
                     }
+
+                    serviceRegistry.GetDBContext().GroupInfos.Update(groupInfo);
 
                     gistProcessedCount++;
                     if (item.LineNumber % 50 == 0)
@@ -783,6 +869,8 @@ namespace Tailgrab.Manager
                     logger.Error(ex, $"Line {item.LineNumber}: Error processing Group ID '{item.GroupId}'");
                 }
             }
+
+            serviceRegistry.GetDBContext().SaveChanges();
 
             logger.Info($"GIST Group Updated/Added {processedCount} records");
             gistRecordCount = 0;
@@ -839,6 +927,9 @@ namespace Tailgrab.Manager
                                 if (existing != null)
                                 {
                                     existing.AlertType = AlertTypeEnum.None;
+                                    existing.WatchEnabled = false;
+                                    existing.WatchRemovedAt = DateTime.UtcNow;
+                                    existing.WatchRemovedBy = "VRC404";
                                     dbContext.GroupInfos.Update(existing);
                                     dbContext.SaveChanges();
                                     logger.Info($"Removed Group '{groupId}' from local database as it no longer exists in VRChat API.");
@@ -866,6 +957,9 @@ namespace Tailgrab.Manager
                         {
                             GroupId = group.Id,
                             GroupName = group.Name ?? string.Empty,
+                            AlertType = AlertTypeEnum.None,
+                            WatchEnabled = false,
+                            WatchSource = AvatarWatchSourceEnum.Unknown,
                             CreatedAt = group.CreatedAt,
                             UpdatedAt = DateTime.UtcNow
                         };
@@ -902,6 +996,16 @@ namespace Tailgrab.Manager
 
         public async Task<string> GetGroupExport()
         {
+            return await GetGroupExportInternal(includeV120Columns: true);
+        }
+
+        public async Task<string> GetGroupExportLegacy()
+        {
+            return await GetGroupExportInternal(includeV120Columns: false);
+        }
+
+        private async Task<string> GetGroupExportInternal(bool includeV120Columns)
+        {
             try
             {
                 if (serviceRegistry == null)
@@ -917,7 +1021,7 @@ namespace Tailgrab.Manager
                 }
 
                 var groupInfos = context.GroupInfos
-                    .Where(g => g.AlertType > AlertTypeEnum.None)
+                    .Where(g => g.WatchEnabled && g.AlertType > AlertTypeEnum.None)
                     .OrderBy(g => g.GroupName)
                     .ToList();
 
@@ -931,7 +1035,15 @@ namespace Tailgrab.Manager
                 foreach (var group in groupInfos)
                 {
                     string alertTypeString = AlertTypeEnumMapper.MapEnumToString(group.AlertType);
-                    sb.AppendLine($"{Utility.EscapeCsvField(group.GroupId)},{Utility.EscapeCsvField(group.GroupName)},{Utility.EscapeCsvField(alertTypeString)}");
+                    if (includeV120Columns)
+                    {
+                        string watchSource = AvatarWatchSourceEnumMapper.MapEnumToString(group.WatchSource);
+                        sb.AppendLine($"{Utility.EscapeCsvField(group.GroupId)},{Utility.EscapeCsvField(group.GroupName)},{Utility.EscapeCsvField(alertTypeString)},Upsert,{Utility.EscapeCsvField(watchSource)},{Utility.EscapeCsvField(group.WatchNotes ?? string.Empty)}");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"{Utility.EscapeCsvField(group.GroupId)},{Utility.EscapeCsvField(group.GroupName)},{Utility.EscapeCsvField(alertTypeString)}");
+                    }
                 }
 
                 return sb.ToString();
@@ -953,18 +1065,31 @@ namespace Tailgrab.Manager
         public string GroupId { get; set; }
         public string GroupName { get; set; }
         public AlertTypeEnum AlertType { get; set; }
-        public GroupImportItem(int lineNumber, string groupId, string groupName, AlertTypeEnum alertType)
+        public GroupFeedOperation Operation { get; set; }
+        public AvatarWatchSourceEnum Source { get; set; }
+        public string Notes { get; set; }
+
+        public GroupImportItem(int lineNumber, string groupId, string groupName, AlertTypeEnum alertType, GroupFeedOperation operation, AvatarWatchSourceEnum source, string notes)
         {
             LineNumber = lineNumber;
             GroupId = groupId;
             GroupName = groupName;
             AlertType = alertType;
+            Operation = operation;
+            Source = source;
+            Notes = notes;
         }
 
         public override string ToString()
         {
-            return $"Line {LineNumber}: GroupId={GroupId}, GroupName={GroupName}, AlertType={AlertType}";
+            return $"Line {LineNumber}: GroupId={GroupId}, GroupName={GroupName}, AlertType={AlertType}, Operation={Operation}, Source={Source}";
         }
+    }
+
+    public enum GroupFeedOperation
+    {
+        Upsert = 0,
+        Remove = 1
     }
 
     public class GroupInfoDTO(string groupId, AlertTypeEnum alertType, bool exists)

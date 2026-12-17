@@ -1514,6 +1514,8 @@ Title="Tailgrab Player Panel"
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.WatchSource}" Binding="{Binding WatchSource, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="WatchSource" Width="120" IsReadOnly="False" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.WatchNotes}" Binding="{Binding WatchNotes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="WatchNotes" Width="280*" IsReadOnly="False" />
                                         <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.LastUpdated}" Binding="{Binding UpdatedAt, StringFormat={}{0:u}}" SortMemberPath="UpdatedAt" Width="200" IsReadOnly="True" />
                                     </DataGrid.Columns>
                                 </DataGrid>

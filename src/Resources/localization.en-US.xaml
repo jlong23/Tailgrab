@@ -156,6 +156,8 @@
     <sys:String x:Key="UI.Tab.KnownGroups.Column.Alert">Alert</sys:String>
     <sys:String x:Key="UI.Tab.KnownGroups.Column.GroupName">Group Name</sys:String>
     <sys:String x:Key="UI.Tab.KnownGroups.Column.GroupId">Group ID</sys:String>
+    <sys:String x:Key="UI.Tab.KnownGroups.Column.WatchSource">Source</sys:String>
+    <sys:String x:Key="UI.Tab.KnownGroups.Column.WatchNotes">Notes</sys:String>
     <sys:String x:Key="UI.Tab.KnownGroups.Column.LastUpdated">Last Updated</sys:String>
 
 
