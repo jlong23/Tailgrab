@@ -217,7 +217,7 @@ namespace Tailgrab.Manager
                 if (player.AvatarId != avatar.Id)
                 {
                     player.AvatarId = avatar.Id;
-                    _Logger.Info($"Updated Player {player.DisplayName} to use Avatar ID: {avatar.Id} for Avatar Name: {avatar.Name}");
+                    _Logger.Info($"Updated Player {player.DisplayName} to use Avatar ID: {avatar.Id} for Avatar Name: {avatar.Name} with thumbnail {avatar.ImageUrl}");
                     player.AddEvent(new PlayerEvent(PlayerEvent.EventType.AvatarLookup, $"Updated to use Avatar ID: {avatar.Id} for Avatar Name: {avatar.Name}"));
                     if( isSexualContent)
                     {

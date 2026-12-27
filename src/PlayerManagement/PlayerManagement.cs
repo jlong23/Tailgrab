@@ -499,7 +499,7 @@ namespace Tailgrab.PlayerManagement
 
         private UserNote? FindUserNote(string userId)
         {
-            return _UserNotes.FirstOrDefault(note => note.UserId == userId);
+            return _UserNotes.FirstOrDefault(note => note.TargetUserId == userId);
         }
 
 

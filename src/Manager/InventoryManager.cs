@@ -55,6 +55,8 @@ namespace Tailgrab.Manager
             string aiClassification = AIEvalutionEnumMapper.MapEnumToDescription(AIEvalutionEnum.NOT_AVAILABLE);
             try
             {
+
+
                 item = Task.Run(() => _ServiceRegistry.GetVRChatAPIClient()?.GetUserInventoryItem(userId, inventoryId))!.Result;
                 if (item != null)
                 {
@@ -65,7 +67,7 @@ namespace Tailgrab.Manager
                     itemContent = item.Metadata?.ImageUrl ?? itemUrl;
                     inventoryType = item.ItemTypeLabel ?? "Unknown Type";
 
-                    _Logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for user {userId} / URL : {itemUrl}");
+                    _Logger.Info($"Fetched inventory item: {itemName} / ({item.ItemTypeLabel}) for userId {userId} / InventoryId: {inventoryId} / URL : {itemUrl}");
                 }
             }
             catch (Exception ex)

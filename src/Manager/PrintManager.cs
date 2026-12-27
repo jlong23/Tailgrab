@@ -1,4 +1,5 @@
-﻿using NLog;
+﻿using Microsoft.VisualBasic.ApplicationServices;
+using NLog;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Tailgrab.Clients.Ollama;
@@ -85,8 +86,8 @@ namespace Tailgrab.Manager
                 };
 
                 _PrintReferences[printId] = reference;
-                _Logger.Info($"Added print reference for {printId}.");  
-                _Logger.Info($"PrintReference : {_PrintReferences.Count()}");
+                _Logger.Info($"Fetched print item: {printId} / ({printInfo.Note}) for userId {printInfo.OwnerId} / URL : {printInfo.Files.Image}");
+                _Logger.Debug($"PrintReference : {_PrintReferences.Count()}");
 
                 return printInfo;
             }

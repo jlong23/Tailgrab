@@ -291,6 +291,14 @@ namespace Tailgrab.Manager
         private readonly List<IWaveProvider> _readers = new();
         private static readonly MMDeviceEnumerator _enumerator = new();
 
+        // Queue-based playback support
+        private readonly Queue<(byte[] audioBytes, List<AudioChannelSettings> devices)> _playbackQueue = new();
+        private readonly object _queueLock = new();
+        private bool _isPlayingQueuedItem = false;
+        private CancellationTokenSource? _queueCancellation;
+        private Task? _queueProcessorTask;
+        private TaskCompletionSource<bool>? _playbackCompleteSource;
+
         #region Audio Channel Settings
         private Dictionary<string, AudioChannelSettings> _deviceSettings = new Dictionary<string, AudioChannelSettings>();
 
@@ -335,13 +343,129 @@ namespace Tailgrab.Manager
 
         #region Play Audio to select devices
         /// <summary>
-        /// Plays decoded audio (WAV, MP3, OGG) to multiple output devices simultaneously
-        /// deviceNames: e.g. ["Steam Streaming Speakers", "Speakers (Realtek Audio)"]
+        /// Plays decoded audio (WAV, MP3, OGG) to multiple output devices simultaneously.
+        /// Queues the playback if another playback is already in progress.
+        /// Next queued playback starts 500ms after the previous one completes on all devices.
         /// </summary>
         public void Play(byte[] audioBytes, params List<AudioChannelSettings> deviceNames)
         {
-            Stop(); // stop any previous playback
+            if (audioBytes == null || audioBytes.Length == 0)
+            {
+                _Logger.Warn("Audio bytes are null or empty");
+                return;
+            }
 
+            lock (_queueLock)
+            {
+                _playbackQueue.Enqueue((audioBytes, deviceNames));
+                _Logger.Debug($"Queued playback. Queue size: {_playbackQueue.Count}");
+
+                if (!_isPlayingQueuedItem)
+                {
+                    _isPlayingQueuedItem = true;
+                    _queueCancellation = new CancellationTokenSource();
+                    _queueProcessorTask = ProcessQueueAsync(_queueCancellation.Token);
+                }
+            }
+        }
+
+        private async Task ProcessQueueAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    (byte[] audioBytes, List<AudioChannelSettings> devices)? item = null;
+
+                    lock (_queueLock)
+                    {
+                        if (_playbackQueue.Count > 0)
+                        {
+                            item = _playbackQueue.Dequeue();
+                        }
+                        else
+                        {
+                            _isPlayingQueuedItem = false;
+                            break;
+                        }
+                    }
+
+                    if (item != null)
+                    {
+                        _Logger.Debug($"Processing queued playback. Remaining in queue: {_playbackQueue.Count}");
+
+                        Stop(); // Stop any previous playback
+
+                        try
+                        {
+                            PlayInternal(item.Value.audioBytes, item.Value.devices);
+
+                            // Wait for all playback to complete
+                            await WaitForPlaybackCompleteAsync(cancellationToken).ConfigureAwait(false);
+
+                            _Logger.Debug("Playback complete, waiting 1000ms before next item");
+
+                            // 1000ms pause before starting next item
+                            await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            _Logger.Debug("Queue processing cancelled");
+                            break;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _Logger.Error($"Error in queue processor: {ex.Message}");
+            }
+            finally
+            {
+                lock (_queueLock)
+                {
+                    _isPlayingQueuedItem = false;
+                }
+            }
+        }
+
+        private async Task WaitForPlaybackCompleteAsync(CancellationToken cancellationToken)
+        {
+            lock (_players)
+            {
+                if (_players.Count == 0)
+                {
+                    return; // Nothing to wait for
+                }
+
+                _playbackCompleteSource = new TaskCompletionSource<bool>();
+            }
+
+            try
+            {
+                // Wait for all players to finish, with a timeout safety net
+                var completionTask = _playbackCompleteSource!.Task;
+                var timeoutTask = Task.Delay(Timeout.Infinite, cancellationToken);
+                await Task.WhenAny(completionTask, timeoutTask).ConfigureAwait(false);
+
+                // Add extra buffer time to allow WASAPI device buffers to fully drain
+                await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            finally
+            {
+                lock (_players)
+                {
+                    _playbackCompleteSource = null;
+                }
+            }
+        }
+
+        private void PlayInternal(byte[] audioBytes, List<AudioChannelSettings> deviceNames)
+        {
             if (audioBytes == null || audioBytes.Length == 0)
             {
                 _Logger.Warn("Audio bytes are null or empty");
@@ -381,7 +505,6 @@ namespace Tailgrab.Manager
                         continue;
                     }
 
-                    //var player = new WasapiOut(device, AudioClientShareMode.Shared, true, 200);
                     var player = new WasapiPlayerBuilder()
                         .WithDevice(device)
                         .WithLatency(200)
@@ -420,11 +543,28 @@ namespace Tailgrab.Manager
                 // Playback stopped or failed, clean up
                 _Logger.Debug($"Playback finished for device: {deviceName}. Cleaning up resources.");
                 RemovePlayer(player, reader);
+
+                // Check if all players have finished
+                lock (_players)
+                {
+                    if (_players.Count == 0 && _playbackCompleteSource != null)
+                    {
+                        _playbackCompleteSource.TrySetResult(true);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 _Logger.Error($"Error monitoring playback for {deviceName}: {ex.Message}");
                 RemovePlayer(player, reader);
+
+                lock (_players)
+                {
+                    if (_players.Count == 0 && _playbackCompleteSource != null)
+                    {
+                        _playbackCompleteSource.TrySetResult(true);
+                    }
+                }
             }
         }
 
@@ -455,6 +595,13 @@ namespace Tailgrab.Manager
 
         public void Stop()
         {
+            lock (_queueLock)
+            {
+                _queueCancellation?.Cancel();
+                _playbackQueue.Clear();
+                _isPlayingQueuedItem = false;
+            }
+
             lock (_players)
             {
                 foreach (var p in _players) { p.Stop(); p.Dispose(); }
