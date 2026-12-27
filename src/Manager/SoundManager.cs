@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -316,8 +317,12 @@ namespace Tailgrab.Manager
             {
                 _Logger.Debug($"Retrieved settings for {deviceKey}: Device={settings.DeviceName}, Volume={settings.Volume}, IsMuted={settings.IsMuted}");
                 return settings;
+            } else
+            {
+                _Logger.Debug($"No settings found for {deviceKey}; Default settings will be used.");
+                _deviceSettings[deviceKey] = new AudioChannelSettings("None", 0.25f, true);
+                return _deviceSettings[deviceKey];
             }
-            return null;
         }
 
         #endregion
