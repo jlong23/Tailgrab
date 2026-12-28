@@ -7,7 +7,7 @@ namespace Tailgrab.LineHandler
     public class QuickMenuSelectedUser : AbstractLineHandler
     {
 
-        public static readonly string LOG_PATTERN = @"([\d]{4}.[\d]{2}.[\d]{2}\W[\d]{2}:[\d]{2}:[\d]{2})\W(Log[\W]{8}|Warning[\W]{4})-\W\WVP QuickMenuSelectedUser AboutToNavigate\(\) QuickMenuSelectedUser\?id=([\S\W]+)";
+        public static readonly string LOG_PATTERN = @"([\d]{4}.[\d]{2}.[\d]{2}\W[\d]{2}:[\d]{2}:[\d]{2})\W(Log[\W]{8}|Warning[\W]{4})-\W\WVP QuickMenuSelectedUserV2 AboutToNavigate\(\) QuickMenuSelectedUserV2\?id=([\S\W]+)";
         public static readonly int VRC_DATETIME = 1;
         public static readonly int VRC_LOGTYPE = 2;
         public static readonly int VRC_USERID = 3;

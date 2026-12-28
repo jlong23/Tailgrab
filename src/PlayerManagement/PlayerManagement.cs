@@ -32,6 +32,7 @@ namespace Tailgrab.PlayerManagement
         private static Dictionary<string, string> userIdByDisplayName = [];
         private static Dictionary<string, string> avatarByDisplayName = [];
         private static Dictionary<string, PlayerAvatar> playerAvatarByName = [];
+        private static string? _selectedUserId;
 
         private static Dictionary<string, List<PlayerEvent>> _CachedPlayerEvents = [];
         public static WorldInstanceInfo CurrentSession = new WorldInstanceInfo(string.Empty, string.Empty);
@@ -238,12 +239,12 @@ namespace Tailgrab.PlayerManagement
         public static Player? SelectedUser(string userId)
         {
             ClearSelectedUser();
-            // Set new selection
+
             Player? player = GetPlayerByUserId(userId);
             if (player != null)
             {
-                player.IsSelected = true;
-                PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, player);
+                _selectedUserId = player.UserId;
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Selected, player);
             }
 
             return player;
@@ -251,28 +252,29 @@ namespace Tailgrab.PlayerManagement
 
         public static void ClearSelectedUser()
         {
-            _Logger.Info("Clearing selected user(s)");
-            foreach (Player item in playersByUserId.Values)
+            if (_selectedUserId == null)
             {
-                if (item.IsSelected)
-                {
-                    _Logger.Info($"Clearing selected user: {item.DisplayName}");
-                    item.IsSelected = false;
-                    PlayerManager.OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Updated, item);
-                }
+                return;
+            }
+
+            Player? player = GetPlayerByUserId(_selectedUserId);
+            _selectedUserId = null;
+
+            if (player != null)
+            {
+                _Logger.Info($"Clearing selected user: {player.DisplayName}");
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Deselected, player);
+            }
+            else
+            {
+                OnPlayerChanged(PlayerChangedEventArgs.ChangeType.Deselected,
+                    new Player(string.Empty, string.Empty, CurrentSession));
             }
         }
 
         public static Player? GetSelectedUser()
         {
-            foreach (Player item in playersByUserId.Values)
-            {
-                if (item.IsSelected)
-                {
-                    return item;
-                }
-            }
-            return null;
+            return _selectedUserId == null ? null : GetPlayerByUserId(_selectedUserId);
         }
 
         public static Player? AddPlayerEventByDisplayName(string displayName, PlayerEvent.EventType eventType, string eventDescription)
@@ -1664,7 +1666,9 @@ namespace Tailgrab.PlayerManagement
             Added,
             Updated,
             Removed,
-            Cleared
+            Cleared,
+            Selected,
+            Deselected
         }
 
         public ChangeType Type { get; } = type;

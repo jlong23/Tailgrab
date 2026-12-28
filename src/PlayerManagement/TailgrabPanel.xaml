@@ -1529,7 +1529,7 @@ Title="Tailgrab Player Panel"
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellEditingTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupName}" Binding="{Binding GroupName}" SortMemberPath="GroupName" Width="*" IsReadOnly="True" />
+                                        <DataGridTextColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupName}" Binding="{Binding GroupName}" SortMemberPath="GroupName" Width="300" IsReadOnly="True" />
                                         <DataGridTemplateColumn Header="{DynamicResource UI.Tab.KnownGroups.Column.GroupId}" SortMemberPath="GroupId" Width="300" IsReadOnly="True">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
@@ -3547,7 +3547,10 @@ Title="Tailgrab Player Panel"
                                                 <RadioButton Content="{DynamicResource Text.AlertTypeEnum.Crasher}" 
                                                              IsChecked="{Binding AlertType, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static common:AlertTypeEnum.Crasher}, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                                              Margin="0,2"/>
-                                            </StackPanel>
+                                                    <RadioButton Content="{DynamicResource Text.AlertTypeEnum.Staff}" 
+                                                             IsChecked="{Binding AlertType, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static common:AlertTypeEnum.Staff}, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                             Margin="0,2"/>
+                                                </StackPanel>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellEditingTemplate>
                                 </DataGridTemplateColumn>

@@ -2655,6 +2655,12 @@ namespace Tailgrab.PlayerManagement
                     PrintPlayers.Clear();
                     EmojiPlayers.Clear();
                     break;
+                case PlayerChangedEventArgs.ChangeType.Selected:
+                    ApplySelectedUserFilter(e.Player);
+                    break;
+                case PlayerChangedEventArgs.ChangeType.Deselected:
+                    ClearSelectedUserFilter();
+                    break;
             }
         }
 
@@ -6009,6 +6015,23 @@ namespace Tailgrab.PlayerManagement
         #endregion
 
 
+        private void ApplySelectedUserFilter(Player p)
+        {
+            ActiveFilterBox.Text = $"{p.UserId}";
+            p.IsSelected = true;
+            ApplyFilter(ActiveView, ActiveFilterBox.Text);
+        }
+
+        private void ClearSelectedUserFilter()
+        {
+            ActiveFilterBox.Text = string.Empty;
+            ApplyFilter(ActiveView, string.Empty);
+            foreach (var player in ActivePlayers)
+            {
+                player.IsSelected = false;
+            }
+        }
+
         private void ApplyFilter(ICollectionView view, string filterText)
         {
             if (string.IsNullOrWhiteSpace(filterText))
@@ -6023,9 +6046,10 @@ namespace Tailgrab.PlayerManagement
             {
                 if (obj is PlayerViewModel pvm)
                 {
-                    if( filterText.StartsWith("usr_", StringComparison.OrdinalIgnoreCase))
+                    if (ft.StartsWith("usr_", StringComparison.OrdinalIgnoreCase))
                     {
-                        return pvm.UserId?.IndexOf(ft, StringComparison.OrdinalIgnoreCase) >= 0;
+                        string userId = ft[4..];
+                        return string.Equals(pvm.UserId, userId, StringComparison.OrdinalIgnoreCase);
                     }
 
                     return pvm.DisplayName?.IndexOf(ft, StringComparison.CurrentCultureIgnoreCase) >= 0;

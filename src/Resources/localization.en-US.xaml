@@ -506,6 +506,7 @@
     <sys:String x:Key="Text.AlertTypeEnum.Watch">Watch</sys:String>
     <sys:String x:Key="Text.AlertTypeEnum.Nuisance">Nuisance</sys:String>
     <sys:String x:Key="Text.AlertTypeEnum.Crasher">Crasher</sys:String>
+    <sys:String x:Key="Text.AlertTypeEnum.Staff">Staff</sys:String>
     <sys:String x:Key="Text.AlertTypeEnum.Default">None</sys:String>
 
     
