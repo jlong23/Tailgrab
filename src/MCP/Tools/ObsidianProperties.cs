@@ -138,11 +138,10 @@ internal class ObsidianProperties : McpToolBase
                 case "adminreason":
                     if (change.Operation == NotePropertyOperations.Added || change.Operation == NotePropertyOperations.Updated)
                     {
-                        entity.WatchNotes = change.NewValue.GetString() ?? entity.WatchNotes;
-                    }
-                    else if (change.Operation == NotePropertyOperations.Removed)
-                    {
-                        entity.WatchNotes = string.Empty;
+                        if( string.IsNullOrEmpty(entity.WatchNotes))
+                        {
+                            entity.WatchNotes = change.NewValue.GetString() ?? entity.WatchNotes;
+                        }
                     }
                     break;
 
@@ -154,6 +153,23 @@ internal class ObsidianProperties : McpToolBase
                     else if (change.Operation == NotePropertyOperations.Removed)
                     {
                         entity.AlertType = AlertTypeEnum.None;
+                    }
+                    break;
+                case "avatarState":
+                    if (change.Operation == NotePropertyOperations.Added || change.Operation == NotePropertyOperations.Updated)
+                    {
+                        switch (change.NewValue.GetString()?.ToLowerInvariant())
+                        {
+                            case "deleted":
+                                entity.AlertType = AlertTypeEnumMapper.MapStringToEnum(change.NewValue.GetString() ?? "None");
+                                entity.WatchRemovedAt = DateTime.UtcNow;
+                                entity.WatchRemovedBy = "ObsidianAPI";
+                                entity.WatchSource = AvatarWatchSourceEnum.Manager;
+                                break;
+                            default:
+                                _Logger.Warn($"Unsupported avatar state '{change.NewValue.GetString()}' for avatar '{entityId}'.");
+                                break;
+                        }
                     }
                     break;
                 default:
