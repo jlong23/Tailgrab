@@ -317,7 +317,8 @@ namespace Tailgrab.Manager
             {
                 _Logger.Debug($"Retrieved settings for {deviceKey}: Device={settings.DeviceName}, Volume={settings.Volume}, IsMuted={settings.IsMuted}");
                 return settings;
-            } else
+            } 
+            else
             {
                 _Logger.Debug($"No settings found for {deviceKey}; Default settings will be used.");
                 _deviceSettings[deviceKey] = new AudioChannelSettings("None", 0.25f, true);
